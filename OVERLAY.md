@@ -66,7 +66,8 @@ inventory panel. Click the card to change its filters
   Corrupted**, and **Base only**. Click the word to turn a filter on or off (a lit border is on); typing in its
   number turns it on, emptying it turns it off. Corrupted and Not Corrupted are always searched, and a click flips
   between them. Gems, maps and the rest get the same words for level, map tier, area level and quality. The listing
-  kind and the currency the price is in are menus. As in
+  kind and the currency the price is in are menus; every search starts on **Instant Buyout** only, as in Awakened
+  PoE Trade. Clicking a number field selects it, so typing replaces it. As in
   Awakened PoE Trade the base under the item's name is a button: a rare is searched across its category ("Ring")
   until you click it to search its exact base ("Two-Stone Ring"), and back. Cluster jewels start on their exact base
   with item level on, and their passive count and jewel sockets are searched at exactly the item's number. Item level
@@ -78,16 +79,23 @@ inventory panel. Click the card to change its filters
   tinctures and charms, and on anything past 20%; gems search their own quality.
   **Foulborn** uniques are priced by their mutated mods: PoB knows which they are (the game's copy does not mark
   them), ticks them, and poe.ninja's line for that set of mutated mods is shown. Mods are tagged by what PoB says they
-  are (mutated, crafted, fractured…); crafted mods start unticked. Influences, Searing Exarch and Eater of Worlds
+  are (mutated, crafted, fractured…); crafted mods start unticked. A unique's chosen skill ("+3 to Level of all
+  Vitality Gems" on Replica Dragonfang's Flight) is searched and ticked: the trade site lists those stats by name
+  rather than by the stat PoB looks up, so the price check finds them by their text. Influences, Searing Exarch and Eater of Worlds
   items, Fractured, Synthesised, Mirrored and Split (PoE2: Fractured, Mirrored, Sanctified) are ticked filters.
   Maps and waystones also offer their quantity, rarity and pack figures (unticked), and blighted or blight-ravaged maps
   search their own market.
   As in Awakened PoE Trade, changing a mod or a value does not search: the results dim and **Search** appears,
   which searches as soon as the mouse moves onto it. Choices that make it another search altogether (Base only, the
-  base button, the listing kind, the currency, the league) search at once. **Base only** is a switch: while it is on
-  the mod filters are left out (and kept for when it goes off) and the base type alone is searched. The twenty
+  base button, the listing kind, the currency, the league) search at once. **Base only** is Awakened's base item
+  preset, a switch: while it is on the other mod filters are left out (and kept for when it goes off) and the exact
+  base is searched with its item level and influences. What makes the base stays in: fractured mods, searched as
+  fractured on the listing and at most 2% under their roll (even a life or resistance mod that the usual search counts
+  in a total), enchants such as a cluster jewel's passives, implicits unless the base is influenced or fractured, and
+  on a magic item its tier 1 and 2 mods. The twenty
   cheapest listings show with their age; a seller's listings at one price, or the same seller again within two rows,
-  fold into one row with a count (×3). Listings in another currency also show their value in the league's main
+  fold into one row with a count (×3). Outside instant buyout a seller who is away has an orange dot and one offline a
+  red dot, and a total the trade site only estimated reads "10000+". Listings in another currency also show their value in the league's main
   currency from poe.ninja's rates (≈ 20 c), and the count line gives the cheapest and the median. **Open on the trade site** opens
   the full search on pathofexile.com in your browser. Under each mod are its tags, as in Awakened PoE Trade: pseudo,
   implicit, enchant, crafted, fractured, eldritch (Searing Exarch and Eater of Worlds) and what else the game marks.

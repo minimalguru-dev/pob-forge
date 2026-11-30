@@ -7,7 +7,7 @@
   import {
     age, applyFilters, defaultChoices, formatListing, formatValue, matchNinja, ninjaSources, parseCopied, poedbUrl,
     pseudoTotals, sparkPoints, wikiUrl, PSEUDO, defaultQuality, weaponChoices, itemMarks, presetMarks, itemLevelFilter, hasCraftingValue, likelyFinished, exclusions, searchRarity, mapStats, blight, type DpsChoice, type Mark, type MapStat, modTags, templeRooms, roomFilter, isTemple, isMap, simpleQuery, VALUABLE_ROOMS,
-    isLogbook, logbookFactions, LOGBOOK_FACTIONS, isPricedBase, matchBase,
+    isLogbook, logbookFactions, LOGBOOK_FACTIONS, isPricedBase, matchBase, baseModChoices,
     type Choice, type NinjaLine, type NinjaTable, type PseudoTotal,
   } from "./price";
   import FilterChip from "./FilterChip.svelte";
@@ -16,7 +16,7 @@
 
   let { raw, onclose }: { raw: string; onclose: () => void } = $props();
 
-  interface TradeResult { total: number; url: string; listings: Listing[] }
+  interface TradeResult { total: number; inexact?: boolean; url: string; listings: Listing[] }
   interface BulkResult { total: number; have: string; want: string; url: string; offers: { each: number; stock: number | null; indexed: string | null }[] }
   interface Prediction { min: number; max: number; currency: string; confidence: number }
 
@@ -87,17 +87,23 @@
   let baseOnly = $state(false);
   /** Awakened offers the base search for a base worth one that is not a finished item. */
   let offerBase = $state(false);
-  /** Mods kept in the base search: a fractured mod is part of the base. */
+  /** Mods kept in the base search: fractured mods, enchants and the like are part of the base. */
   let baseMods = $state(new Set<number>());
+  /** Fractured mods: the base search wants them fractured on the listing as well. */
+  let fracturedMods = new Set<number>();
+  /** The other preset's choices for the mods both presets search. */
+  let otherMods: Choice[] = [];
   $effect(() => {
     const want = baseOnly ? "base" : "mods";
     if (want === mode) return;
     untrack(() => {
-      const keep = { marks, level: useItemLevel };
+      const keep = { marks, level: useItemLevel, mods };
       marks = otherMarks;
       useItemLevel = otherLevel;
+      mods = mods.map((c, i) => (baseMods.has(i) && otherMods[i] ? otherMods[i] : c));
       otherMarks = keep.marks;
       otherLevel = keep.level;
+      otherMods = keep.mods;
       mode = want;
     });
   });
@@ -178,7 +184,7 @@
   const plain = (s: string) => s.replace(/\^x[0-9a-f]{6}|\^\d/gi, "");
   const num = (s: string) => (s.trim() === "" || Number.isNaN(Number(s)) ? null : Number(s));
   /** Mods counted in a ticked pseudo total are not searched on their own as well. */
-  const inTotal = $derived(new Set(pseudo.filter((p) => p.checked).flatMap((p) => p.mods)));
+  const inTotal = $derived(baseOnly ? new Set<number>() : new Set(pseudo.filter((p) => p.checked).flatMap((p) => p.mods)));
   const currencies = $derived(game.isPoe1 ? ["any", "chaos", "divine"] : ["any", "exalted", "divine"]);
   const BULKABLE = new Set(["Currency", "Divination Card"]);
 
@@ -300,7 +306,12 @@
         ilvlMin: null,
         ilvlMax: null,
         defences: defences.map((d) => ({ checked: modsOn && d.checked, min: num(d.min), max: num(d.max) })),
-        mods: mods.map((d, i) => ({ checked: (modsOn || baseMods.has(i)) && d.checked && !inTotal.has(i), min: num(d.min), max: num(d.max) })),
+        mods: mods.map((d, i) => ({
+          checked: (modsOn || baseMods.has(i)) && d.checked && !inTotal.has(i),
+          min: num(d.min),
+          max: num(d.max),
+          fractured: baseOnly && fracturedMods.has(i),
+        })),
       });
       if (!query) throw new Error("this Path of Building version builds no trade query");
       const filtered = applyFilters(query, {
@@ -459,6 +470,9 @@
           mods = mods.map((c, i) => {
             if (tagged[i].includes("crafted")) return { ...c, checked: false };
             if (tagged[i].includes("mutated") && info!.mods[i].searchable) return { ...c, checked: true };
+            // A unique's chosen variant ("+3 to Level of all Vitality Gems" on Replica
+            // Dragonfang's Flight) is what it is priced by.
+            if (info!.unique && info!.mods[i].byText) return { ...c, checked: true };
             return c;
           });
           // Awakened's default: totals for resistances and life, the roll range under the item's.
@@ -478,16 +492,25 @@
           // Awakened's two presets: the usual one, and the base search for a base worth one.
           // Flasks and tinctures never search by item level.
           const levelMatters = !!info.itemLevel && !/Flasks?$|Tinctures?$/.test(item.itemClass);
-          baseMods = new Set(tagged.flatMap((tags, i) => (tags.includes("fractured") ? [i] : [])));
+          const kept = baseModChoices(item, info, tagged, { range, rolls, tiers: advFor.map((a) => a?.tier ?? null) });
+          baseMods = new Set(kept.keys());
+          fracturedMods = new Set([...kept].filter(([, c]) => c.fractured).map(([i]) => i));
+          const baseChoices = mods.map((c, i) => {
+            const k = kept.get(i);
+            return k ? { checked: k.checked, min: k.min, max: k.max } : c;
+          });
           offerBase = !info.unique && (item.rarity === "Normal" || (hasCraftingValue(item, info.itemLevel ?? null) && !likelyFinished(item, tagged.some((t) => t.includes("crafted")))));
           const startBase = item.rarity === "Normal";
+          otherMods = startBase ? mods : baseChoices;
+          if (startBase) mods = baseChoices;
           marks = presetMarks(offered, startBase);
           otherMarks = presetMarks(offered, !startBase);
           useItemLevel = cluster || (startBase && levelMatters);
           otherLevel = cluster || (!startBase && levelMatters);
           mode = startBase ? "base" : "mods";
           baseOnly = startBase;
-          listed = Math.max(1, info.listed.indexOf("Instant Buyout & In Person") + 1);
+          // Instant buyout only, as Awakened PoE Trade starts every search.
+          listed = Math.max(1, info.listed.indexOf("Instant Buyout") + 1);
           corrupted = item.corrupted ? "yes" : "no";
           if (game.isPoe1 && item.links) {
             links = String(item.links);
@@ -505,7 +528,8 @@
   });
 </script>
 
-<div class="price" onwheel={onWheel}>
+<!-- As in Awakened PoE Trade: focusing a number selects it, so typing replaces it. -->
+<div class="price" onwheel={onWheel} onfocusin={(e) => { if (e.target instanceof HTMLInputElement && e.target.classList.contains("mono")) e.target.select(); }}>
   <div class="head">
     <div class="title">
       <strong class="rarity {item?.rarity.toLowerCase()}">{item?.name ?? m.price_title()}</strong>
@@ -712,24 +736,7 @@
         {/if}
       </div>
       {#if error}<p class="bad small">{error}</p>{/if}
-      {#if result}
-        <div class="results" class:stale={outdated}>
-        {#if result.listings.length}
-          <p class="dim small">{spread ? m.price_spread({ count: result.total, ...spread }) : m.price_total({ count: result.total })}</p>
-          <div class="listings">
-            {#each rows as l, i (i)}
-              {@const conv = rates && l.currency !== rates.primary ? inPrimary(l.amount, l.currency, rates) : null}
-              <span class="mono">{formatListing(l.amount, l.currency)}{#if conv !== null && rates}<span class="dim small conv">{m.price_in_primary({ price: formatListing(conv, rates.primary) })}</span>{/if}</span>
-              <span class="dim small">{l.stack && l.stack > 1 ? `×${l.stack}` : l.times > 1 ? m.price_times({ count: l.times }) : ""}</span>
-              <span class="dim small">{age(l.indexed)}</span>
-            {/each}
-          </div>
-        {:else}
-          <p class="dim small">{m.price_no_results()}</p>
-        {/if}
-        <button class="btn sm ghost" onclick={() => void openUrl(result!.url)}>{m.price_open_trade()}</button>
-        </div>
-      {/if}
+      {@render results()}
     </div>
   {:else if simple && item}
     <div class="trade">
@@ -783,26 +790,34 @@
         {/if}
       </div>
       {#if error}<p class="bad small">{error}</p>{/if}
-      {#if result}
-        <div class="results" class:stale={outdated}>
-        {#if result.listings.length}
-          <p class="dim small">{spread ? m.price_spread({ count: result.total, ...spread }) : m.price_total({ count: result.total })}</p>
-          <div class="listings">
-            {#each rows as l, i (i)}
-              {@const conv = rates && l.currency !== rates.primary ? inPrimary(l.amount, l.currency, rates) : null}
-              <span class="mono">{formatListing(l.amount, l.currency)}{#if conv !== null && rates}<span class="dim small conv">{m.price_in_primary({ price: formatListing(conv, rates.primary) })}</span>{/if}</span>
-              <span class="dim small">{l.stack && l.stack > 1 ? `×${l.stack}` : l.times > 1 ? m.price_times({ count: l.times }) : ""}</span>
-              <span class="dim small">{age(l.indexed)}</span>
-            {/each}
-          </div>
-        {:else}
-          <p class="dim small">{m.price_no_results()}</p>
-        {/if}
-        <button class="btn sm ghost" onclick={() => void openUrl(result!.url)}>{m.price_open_trade()}</button>
-        </div>
-      {/if}
+      {@render results()}
     </div>
   {/if}
+  {#snippet results()}
+    {#if result}
+      <div class="results" class:stale={outdated}>
+      {#if result.listings.length}
+        {@const count = result.inexact ? `${result.total}+` : result.total}
+        <p class="dim small">{spread ? m.price_spread({ count, ...spread }) : m.price_total({ count })}</p>
+        <div class="listings">
+          {#each rows as l, i (i)}
+            {@const conv = rates && l.currency !== rates.primary ? inPrimary(l.amount, l.currency, rates) : null}
+            <span class="mono">
+              <!-- As in Awakened PoE Trade: a seller away is orange, one offline red; instant buyouts need no seller. -->
+              {#if !l.instant && (l.afk || !l.online)}<span class="seller" class:afk={l.afk} title={l.afk ? m.price_seller_afk() : m.price_seller_offline()}></span>{/if}
+              {formatListing(l.amount, l.currency)}{#if conv !== null && rates}<span class="dim small conv">{m.price_in_primary({ price: formatListing(conv, rates.primary) })}</span>{/if}
+            </span>
+            <span class="dim small">{l.stack && l.stack > 1 ? `×${l.stack}` : l.times > 1 ? m.price_times({ count: l.times }) : ""}</span>
+            <span class="dim small">{age(l.indexed)}</span>
+          {/each}
+        </div>
+      {:else}
+        <p class="dim small">{m.price_no_results()}</p>
+      {/if}
+      <button class="btn sm ghost" onclick={() => void openUrl(result!.url)}>{m.price_open_trade()}</button>
+      </div>
+    {/if}
+  {/snippet}
   {#snippet corruptChip()}
     <!-- As in Awakened PoE Trade: Corrupted or Not Corrupted, always searched; a click flips it. -->
     <FilterChip
@@ -848,6 +863,8 @@
   .tier.t1 { background: oklch(83% 0.16 90); color: #111; }
   .tier.t2 { background: transparent; color: oklch(83% 0.16 90); box-shadow: inset 0 0 0 1px oklch(83% 0.16 90); }
   .conv { margin-left: 6px; }
+  .seller { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; background: var(--bad); }
+  .seller.afk { background: var(--warn); }
   .filters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 8px; }
   .filters label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .filters .select { width: 100%; box-sizing: border-box; }

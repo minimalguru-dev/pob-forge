@@ -477,6 +477,42 @@ export function hasCraftingValue(item: CopiedItem, itemLevel: number | null): bo
   );
 }
 
+/**
+ * The mods Awakened PoE Trade's base item preset keeps, and how it starts them: fractured and
+ * enchant mods (a cluster jewel's passives), implicits unless the base is influenced or fractured,
+ * and on a magic item its tier 1 and 2 explicits. Each is ticked, at most 2% under its roll
+ * (`min(2, range)`), as Awakened's exact presets search. A fractured mod is searched as fractured.
+ */
+export function baseModChoices(
+  item: CopiedItem,
+  info: Pick<BuySimilarInfo, "mods" | "unique">,
+  tags: string[][],
+  o: { range: number; rolls?: (Roll | null)[]; tiers?: (number | null)[] },
+): Map<number, Choice & { fractured: boolean }> {
+  const out = new Map<number, Choice & { fractured: boolean }>();
+  const influenced = item.marks.some((line) => INFLUENCE.some((i) => line === `${i} Item`));
+  const fracturedItem = has(item, "Fractured Item") || tags.some((t) => t.includes("fractured"));
+  const range = Math.min(2, o.range);
+  info.mods.forEach((mod, i) => {
+    const t = tags[i] ?? [];
+    const fractured = t.includes("fractured");
+    const keep =
+      fractured ||
+      mod.type === "enchant" ||
+      (mod.type === "implicit" && !influenced && !fracturedItem) ||
+      (mod.type === "explicit" && item.rarity === "Magic" && (o.tiers?.[i] ?? 99) <= 2);
+    if (!keep || !mod.searchable) return;
+    const text = mod.lines.map(plainLine).join(" ");
+    let min = "", max = "";
+    if (mod.ranged && typeof mod.value === "number" && mod.value !== 0) {
+      if (EXACT_NUMBER.test(text)) min = max = String(mod.value);
+      else min = String(mod.value > 0 ? rollMin(mod.value, range, o.rolls?.[i] ?? null, info.unique) : mod.value);
+    }
+    out.set(i, { checked: true, min, max, fractured });
+  });
+  return out;
+}
+
 /** A finished item is priced by its mods, not its base: a unique, crafted, 20 quality, corrupted or mirrored. */
 export function likelyFinished(item: CopiedItem, crafted: boolean): boolean {
   return item.rarity === "Unique" || crafted || item.quality === 20 || item.corrupted || has(item, "Mirrored");
@@ -727,7 +763,8 @@ export interface SimpleChoices {
  * waystones, and anything else by its name and base.
  */
 export function simpleQuery(item: CopiedItem, c: SimpleChoices): string {
-  const query: Record<string, any> = { status: { option: "available" } };
+  // Instant buyout only, as Awakened PoE Trade's default (merchantOnly).
+  const query: Record<string, any> = { status: { option: "securable" } };
   const misc: Record<string, unknown> = {};
   if (isTemple(item)) {
     query.type = "Chronicle of Atzoatl";

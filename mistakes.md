@@ -237,6 +237,7 @@ Ovaj zapis vodi razvojni agent. Dodavati samo opažene greške ili dokazive nedo
 - **Ispravak:** pogođene linije popravljene; skripte s backslashevima pišu se Write alatom pa pokreću Bunom.
 - **Prevencija:** nikad heredoc za kod s regexima ili escape sekvencama; nakon zapisa grep za `\d`/`\s` u izmijenjenim linijama.
 - **Validacija:** `bun test scripts` 34 pass.
+- **Ponovilo se 2026-11-30:** Bun skripta za izmjenu `tests/ui/price.ts` zapisana heredocom; `"\\n"` u zamjenskom tekstu postao je pravi prijelom reda unutar string literala. Nađeno grepom odmah nakon zapisa, ispravljeno Edit alatom. Pravilo vrijedi i za skripte koje samo uređuju druge datoteke: Write alat, ne heredoc.
 - **Ponovilo se 2026-11-21:** `bun -e '…'` u Bash alatu s template literalom: `/:\\s*$/` završio je u Sidebar.svelte kao `/:s*$/`. Isti uzrok (escape kroz Bash), isto pravilo: skripte s backslashevima samo kao datoteka (Write) pa `bun datoteka.ts`, ili Edit alat. Nađeno grepom za `replace(/` nakon izmjene; ispravljeno Edit alatom, `bun run check` 0/0.
 
 ## 2026-11-20 — Ctrl+D ponekad otvorio i compare karticu
@@ -256,3 +257,12 @@ Ovaj zapis vodi razvojni agent. Dodavati samo opažene greške ili dokazive nedo
 - **Ispravak:** ako je Ctrl već dolje, šalje se samo C; Ctrl se šalje samo kad nije držan. Kartica prikazana nakon puštanja Ctrl-a zatvara se kad se kursor pomakne >120 px (Awakened ponašanje) umjesto da čeka timer.
 - **Prevencija:** kod simuliranog unosa ne slati key-up za modifikatore koje korisnik drži.
 - **Validacija:** Rust testovi prolaze; u igri neprovjereno do novog installera.
+
+## 2026-11-30 — Base only gubio fractured modove u pseudo totalu
+
+- **Simptom:** korisnik nije zadovoljan Base only pretragom fractured baza.
+- **Dokaz:** u `search()` mod se slao samo ako `!inTotal.has(i)`; `inTotal` se računao iz označenih pseudo totala i u Base only načinu, iako se pseudo filteri tada ne šalju. Fractured life ili resist (najčešći fractured modovi) bio je u "+# total maximum Life" pa nije išao ni kao mod ni kao pseudo: pretraga je tražila bilo koju fractured bazu tog tipa. Uz to su fractured modovi išli kao `explicit.stat_X` (oglas s tim modom bilo gdje, ne nužno fractured), s rasponom 10 % umjesto Awakenedovih najviše 2 %, a enchanti (passive count cluster jewela) bili su parkirani. Provjereno u fixtureu i Awakened izvoru (`create-stat-filters.ts`, `createExactStatFilters`).
+- **Uzrok:** Base only je dodan kao filter iznad obične pretrage, a pravila obične pretrage (pseudo totali, PoB-ovi explicit ID-jevi) nisu provjerena za drugi preset.
+- **Ispravak:** `inTotal` je prazan u Base only; `baseModChoices` (price.ts) bira modove kao Awakenedov base preset (fractured, enchant, implicit osim na influenced/fractured bazi, magic T1–T2) s min(2, range); bridge `buy_similar_url` prima `mods[i].fractured` i šalje `fractured.stat_X` kad taj ID postoji; svaki preset pamti svoje vrijednosti modova.
+- **Prevencija:** kod drugog preseta iste pretrage proći svako pravilo koje uklanja ili mijenja filter (totali, isključenja, ID-jevi) i za njega napisati test s itemom kojem ono smeta.
+- **Validacija:** `scripts/price-marks.test.ts` (fractured prsten, cluster jewel); `crates/pob-engine/tests/buy_similar.rs` na stvarnom PoE1 PoB-u; fixture `tests/ui/price.html?fractured` šalje samo fractured life (min 60, `fractured: true`); GGG trade API prihvatio `fractured.stat_3299347043` (jedna anonimna pretraga). U igri neprovjereno.

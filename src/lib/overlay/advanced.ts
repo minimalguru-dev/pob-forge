@@ -129,6 +129,10 @@ export interface Listing {
   indexed: string | null;
   account: string | null;
   online: boolean;
+  /** Online but away. */
+  afk?: boolean;
+  /** An instant buyout (merchant) listing. */
+  instant?: boolean;
   stack: number | null;
 }
 

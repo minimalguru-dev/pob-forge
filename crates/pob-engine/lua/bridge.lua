@@ -9848,6 +9848,7 @@ function itemUtil.buySimilarRows(item)
 		sources[#sources + 1] = { list = item.scourgeModLines, type = "scourge" }
 	end
 	local mods = itemUtil.buySimilarModule().addModEntries(item, sources)
+	itemUtil.buySimilarByText(mods)
 	local defences = {}
 	if not isUnique and item.armourData and item.base and item.base.armour then
 		for _, def in ipairs({
@@ -9863,6 +9864,64 @@ function itemUtil.buySimilarRows(item)
 		end
 	end
 	return isUnique, mods, defences
+end
+
+--- The trade site's stats by their text ("+# to level of all vitality gems"), per mod type.
+itemUtil.tradeStatsByText = nil
+function itemUtil.tradeStatTextIndex()
+	if itemUtil.tradeStatsByText then return itemUtil.tradeStatsByText end
+	local index = {}
+	local helpers = itemUtil.buySimilarHelpers
+	for _, cat in ipairs((helpers and helpers.getTradeStats and helpers.getTradeStats()) or {}) do
+		for _, entry in ipairs(cat.entries or {}) do
+			-- Option stats ("Allocates #") are PoB's own findTradeIdOption's.
+			if entry.id and entry.text and not entry.option and not entry.id:find("|", 1, true) then
+				local key = (entry.type or cat.id or "") .. "\0" .. entry.text:lower()
+				local ids = index[key]
+				if not ids then ids = {}; index[key] = ids end
+				ids[#ids + 1] = entry.id
+			end
+		end
+	end
+	itemUtil.tradeStatsByText = index
+	return index
+end
+
+--- Every trade stat id the trade site has.
+itemUtil.tradeStatIds = nil
+function itemUtil.tradeStatIdSet()
+	if itemUtil.tradeStatIds then return itemUtil.tradeStatIds end
+	local ids = {}
+	local helpers = itemUtil.buySimilarHelpers
+	for _, cat in ipairs((helpers and helpers.getTradeStats and helpers.getTradeStats()) or {}) do
+		for _, entry in ipairs(cat.entries or {}) do
+			if entry.id then ids[entry.id] = true end
+		end
+	end
+	itemUtil.tradeStatIds = ids
+	return ids
+end
+
+--- Mods Buy Similar finds no trade stat for, looked up by their text instead. The trade site
+--- names some stats by an index rather than the stat's hash ("+3 to Level of all Vitality Gems"
+--- on Replica Dragonfang's Flight is `explicit.indexable_skill_64`), so PoB's hash lookup misses
+--- them. Only a line with at most one number and exactly one trade stat of that text is taken;
+--- it is searched as having the mod, without a value (the variant is the price).
+function itemUtil.buySimilarByText(mods)
+	local index
+	for _, entry in ipairs(mods) do
+		if #entry.tradeIds == 0 and #entry.formattedLines == 1 then
+			index = index or itemUtil.tradeStatTextIndex()
+			local line = entry.formattedLines[1]:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")
+			local numbers = 0
+			local shape = line:gsub("%d+%.?%d*", function() numbers = numbers + 1; return "#" end):lower()
+			local ids = numbers <= 1 and index[entry.type .. "\0" .. shape]
+			if ids and #ids == 1 then
+				entry.tradeIds = { ids[1] }
+				entry.byText = true
+			end
+		end
+	end
 end
 
 --- What PoB's colour on a formatted mod line says it is: fractured, crafted, mutated (a Foulborn
@@ -9902,6 +9961,9 @@ M.buy_similar_info = function(p)
 			value = opt(m.value),
 			ranged = not (m.isOption or m.needsExactValue) and m.value ~= nil,
 			kinds = itemUtil.modLineKinds(m.formattedLines),
+			-- The trade stats the row searches, e.g. to search a fractured mod as fractured.
+			tradeIds = array({ unpack(m.tradeIds) }),
+			byText = m.byText == true,
 		}
 	end
 	local outDefences = array({})
@@ -9964,6 +10026,17 @@ M.buy_similar_url = function(p)
 		controls["mod" .. i .. "Check"] = { state = m.checked == true }
 		controls["mod" .. i .. "Min"] = { buf = given(m.min) }
 		controls["mod" .. i .. "Max"] = { buf = given(m.max) }
+		-- As in Awakened PoE Trade's base search: a fractured mod must be fractured on the listing
+		-- too, not just there as an explicit.
+		if m.fractured == true then
+			local ids = itemUtil.tradeStatIdSet()
+			local swapped = {}
+			for j, id in ipairs(mods[i].tradeIds) do
+				local frac = id:gsub("^explicit%.", "fractured.")
+				swapped[j] = ids[frac] and frac or id
+			end
+			mods[i].tradeIds = swapped
+		end
 	end
 	local url, query = itemUtil.buySimilarSearch(item, slotName, controls, mods, defences, isUnique)
 	return { url = url, query = opt(query) }

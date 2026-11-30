@@ -113,6 +113,10 @@ pub struct Listing {
     indexed: Option<String>,
     account: Option<String>,
     online: bool,
+    /// Online but away (the trade site's "afk").
+    afk: bool,
+    /// An instant buyout (merchant) listing: it has a fee and needs no whisper.
+    instant: bool,
     stack: Option<u64>,
 }
 
@@ -120,6 +124,8 @@ pub struct Listing {
 #[serde(rename_all = "camelCase")]
 pub struct TradeResult {
     total: u64,
+    /// The trade site only estimated the total (it shows "10000+").
+    inexact: bool,
     /// The same search on the trade site, to open in the trade window.
     url: String,
     listings: Vec<Listing>,
@@ -166,7 +172,10 @@ fn listings(body: &str) -> Result<Vec<Listing>, String> {
                 currency: price["currency"].as_str().map(str::to_string),
                 indexed: listing["indexed"].as_str().map(str::to_string),
                 account: listing.pointer("/account/name").and_then(Value::as_str).map(str::to_string),
-                online: listing.pointer("/account/online").is_some_and(|o| !o.is_null()),
+                // A merchant listing is bought at once, whether the seller is online or not.
+                online: listing.pointer("/account/online").is_some_and(|o| !o.is_null()) || listing.get("fee").is_some_and(|f| !f.is_null()),
+                afk: listing.pointer("/account/online/status").and_then(Value::as_str) == Some("afk"),
+                instant: listing.get("fee").is_some_and(|f| !f.is_null()),
                 stack: r.pointer("/item/stackSize").and_then(Value::as_u64),
             }
         })
@@ -210,6 +219,7 @@ pub async fn price_trade(state: State<'_, PriceState>, game: Game, league: Strin
     let found: Value = serde_json::from_str(&send(&state, request, search.as_str()).await?).map_err(|_| "pathofexile.com sent a search reply this app could not read".to_string())?;
     let id = found["id"].as_str().filter(|id| valid_search_id(id)).ok_or("pathofexile.com sent no search id")?.to_string();
     let total = found["total"].as_u64().unwrap_or(0);
+    let inexact = found["inexact"].as_bool().unwrap_or(false);
     let ids: Vec<&str> = found["result"].as_array().map(|a| a.iter().filter_map(Value::as_str).take(FETCH).collect()).unwrap_or_default();
 
     let mut site_path: Vec<&str> = site.to_vec();
@@ -237,7 +247,7 @@ pub async fn price_trade(state: State<'_, PriceState>, game: Game, league: Strin
             Err(_) => break,
         }
     }
-    Ok(TradeResult { total, url, listings: listings_out })
+    Ok(TradeResult { total, inexact, url, listings: listings_out })
 }
 
 /// One request from PoB's Trader (its searches and listing fetches), sent without signing in.
@@ -663,12 +673,17 @@ mod tests {
             &json!({ "result": [
                 { "listing": { "indexed": "2026-11-19T18:00:00Z", "account": { "name": "Seller", "online": { "league": "Covens" } }, "price": { "type": "~price", "amount": 3, "currency": "divine" } }, "item": {} },
                 { "listing": { "account": { "name": "Away", "online": null } }, "item": { "stackSize": 20 } },
+                { "listing": { "fee": 5, "account": { "name": "Merchant", "online": null } }, "item": {} },
+                { "listing": { "account": { "name": "Tea", "online": { "league": "Covens", "status": "afk" } } }, "item": {} },
                 null
             ]})
             .to_string(),
         )
         .unwrap();
-        assert_eq!(got.len(), 2);
+        assert_eq!(got.len(), 4);
+        assert!(!got[0].instant && !got[0].afk);
+        assert!(got[2].instant && got[2].online, "a merchant listing is bought at once");
+        assert!(got[3].afk && got[3].online);
         assert_eq!((got[0].amount, got[0].currency.as_deref(), got[0].online), (Some(3.0), Some("divine"), true));
         assert_eq!((got[1].amount, got[1].online, got[1].stack), (None, false, Some(20)));
     }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { applyFilters, blight, exclusions, searchRarity, hasCraftingValue, itemLevelFilter, itemMarks, likelyFinished, mapStats, matchNinja, modTags, parseCopied, presetMarks, simpleQuery, type NinjaTable } from "../src/lib/overlay/price";
+import { applyFilters, blight, exclusions, searchRarity, hasCraftingValue, itemLevelFilter, itemMarks, likelyFinished, mapStats, matchNinja, modTags, parseCopied, presetMarks, simpleQuery, baseModChoices, type NinjaTable } from "../src/lib/overlay/price";
 
 const FOULBORN = `Item Class: Belts
 Rarity: Unique
@@ -144,4 +144,48 @@ test("reads a map's figures and blight", () => {
   expect(blight(item)).toBe("map_blighted");
   const q = JSON.parse(simpleQuery(item, { rooms: [], gemLevel: null, quality: null, mapTier: 16, corrupted: "any", mapStats: [{ filter: "map_iiq", min: 80 }], blight: "map_blighted" }));
   expect(q.query.filters.map_filters.filters).toEqual({ map_tier: { min: 16, max: 16 }, map_iiq: { min: 80 }, map_blighted: { option: "true" } });
+});
+
+const FRACTURED_RING = parseCopied(`Item Class: Rings
+Rarity: Rare
+Doom Knuckle
+Two-Stone Ring
+--------
+Item Level: 85
+--------
++14% to Cold and Lightning Resistances (implicit)
+--------
++63 to maximum Life (fractured)
++41% to Fire Resistance
+--------
+Fractured Item
+`)!;
+
+test("the base search keeps fractured mods near their roll and drops the rest, as Awakened", () => {
+  const info = {
+    unique: false,
+    mods: [
+      { lines: ["+14% to Cold and Lightning Resistances"], type: "implicit", searchable: true, value: 14, ranged: true },
+      { lines: ["+63 to maximum Life"], type: "explicit", searchable: true, value: 63, ranged: true },
+      { lines: ["+41% to Fire Resistance"], type: "explicit", searchable: true, value: 41, ranged: true },
+    ],
+  };
+  const kept = baseModChoices(FRACTURED_RING, info, [["implicit"], ["fractured"], []], { range: 10 });
+  // A fractured base drops its implicit, as Awakened; the explicit is not part of the base.
+  expect([...kept.keys()]).toEqual([1]);
+  expect(kept.get(1)).toEqual({ checked: true, min: "61", max: "", fractured: true });
+});
+
+test("the base search keeps a cluster jewel's enchants at their exact number", () => {
+  const item = parseCopied("Item Class: Jewels\nRarity: Magic\nLarge Cluster Jewel\n--------\nItem Level: 84\n")!;
+  const info = {
+    unique: false,
+    mods: [{ lines: ["Adds 8 Passive Skills"], type: "enchant", searchable: true, value: 8, ranged: true }],
+  };
+  expect(baseModChoices(item, info, [["enchant"]], { range: 10 }).get(0)).toEqual({ checked: true, min: "8", max: "8", fractured: false });
+});
+
+test("searches built here are instant buyout only", () => {
+  const gem = parseCopied("Item Class: Skill Gems\nRarity: Gem\nArc\n--------\nLevel: 20\n")!;
+  expect(JSON.parse(simpleQuery(gem, { rooms: [], gemLevel: 20, quality: null, mapTier: null, corrupted: "any" })).query.status).toEqual({ option: "securable" });
 });

@@ -1663,7 +1663,7 @@ export interface BuySimilarInfo {
   /** Weapon damage per second at trade quality. */
   weapon?: { pdps: number; edps: number; dps: number } | null;
   /** `searchable` is false when the trade site has no filter for the mod; `ranged` rows take min/max. */
-  mods: { lines: string[]; type: string; searchable: boolean; value: number | string | null; ranged: boolean; kinds?: string[] }[];
+  mods: { lines: string[]; type: string; searchable: boolean; value: number | string | null; ranged: boolean; kinds?: string[]; tradeIds?: string[]; byText?: boolean }[];
   /** A Foulborn unique: its mutated mods have kind "mutated". */
   foulborn?: boolean;
 }
@@ -1677,7 +1677,7 @@ export interface BuySimilarChoices {
   ilvlMin: number | null;
   ilvlMax: number | null;
   defences: { checked: boolean; min: number | null; max: number | null }[];
-  mods: { checked: boolean; min: number | null; max: number | null }[];
+  mods: { checked: boolean; min: number | null; max: number | null; fractured?: boolean }[];
 }
 
 export interface CompareItemRow {
