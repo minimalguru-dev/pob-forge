@@ -21,6 +21,8 @@
     resolveMaxroll,
     gggCharacters,
     gggCharacter,
+    profileCharacters,
+    profileCharacter,
     ninjaCharacters,
     ninjaCharacterCode,
     type ReimportOptions,
@@ -543,7 +545,8 @@
     }
   }
 
-  type CharSource = "ggg" | "ninja";
+  /** "profile": a PoE1 public profile by account name, without a sign-in. */
+  type CharSource = "ggg" | "profile" | "ninja";
   interface CharRow {
     key: string;
     name: string;
@@ -559,15 +562,15 @@
   const CHAR_KEY = "pob-forge:character-import";
   let charAccount = $state("");
   let charRealm = $state("pc");
-  let charSource = $state<CharSource>("ggg");
-  let charList = $state<{ source: CharSource; game: string; account: string; rows: CharRow[] } | null>(null);
+  let charSource = $state<CharSource>("profile");
+  let charList = $state<{ source: CharSource; game: string; account: string; realm: string; rows: CharRow[] } | null>(null);
   let charLeague = $state("");
   let charBusy = $state<string | null>(null);
   try {
     const saved = JSON.parse(localStorage.getItem(CHAR_KEY) ?? "{}");
     charAccount = saved.account ?? "";
     charRealm = saved.realm ?? "pc";
-    charSource = saved.source === "ninja" ? "ninja" : "ggg";
+    charSource = saved.source === "ninja" || saved.source === "ggg" ? saved.source : "profile";
   } catch {}
 
   onMount(() => ggg.sync());
@@ -581,8 +584,10 @@
   }
 
   const shownList = $derived(
-    charList && charList.source === charSource && charList.game === game.current && (charSource === "ninja" || ggg.account !== null) ? charList : null,
+    charList && charList.source === charSource && charList.game === game.current && (charSource !== "ggg" || ggg.account !== null) ? charList : null,
   );
+  /** Typed account name: poe.ninja, or a public profile in PoE1. */
+  const byAccount = $derived(charSource === "ninja" || (charSource === "profile" && !game.isPoe2));
   const charLeagues = $derived.by(() => {
     const seen = new Map<string, number>();
     for (const c of shownList?.rows ?? []) seen.set(c.league, Math.max(seen.get(c.league) ?? 0, c.when));
@@ -614,16 +619,39 @@
 
   async function findCharacters() {
     const src = charSource;
-    if (charBusy || (src === "ninja" ? !charAccount.trim() : ggg.account === null)) return;
+    if (charBusy || (src === "ggg" ? ggg.account === null : !byAccount || !charAccount.trim())) return;
     charBusy = "list";
     const g = game.current;
+    const realm = charRealm;
     try {
-      if (src === "ninja") {
+      if (src === "profile") {
+        const r = await profileCharacters(realm, charAccount);
+        charList = {
+          source: src,
+          game: g,
+          account: r.account,
+          realm,
+          rows: r.characters.map((c) => ({
+            key: `${c.league ?? ""}/${c.name}`,
+            name: c.name,
+            className: c.class,
+            level: c.level,
+            league: c.league ?? "",
+            when: c.lastLoginTime ?? 0,
+            status: "listed",
+            minLevel: null,
+            leagueUrl: "",
+            updated: null,
+          })),
+        };
+        charAccount = r.account;
+      } else if (src === "ninja") {
         const r = await ninjaCharacters(charAccount);
         charList = {
           source: src,
           game: g,
           account: r.account,
+          realm,
           rows: r.characters.map((c) => ({
             key: `${c.league}/${c.name}`,
             name: c.name,
@@ -639,11 +667,12 @@
         };
         charAccount = r.account;
       } else {
-        const characters = await gggCharacters(charRealm);
+        const characters = await gggCharacters(realm);
         charList = {
           source: src,
           game: g,
           account: ggg.account?.name ?? "",
+          realm,
           rows: characters.map((c) => ({
             key: `${c.league ?? ""}/${c.name}`,
             name: c.name,
@@ -682,7 +711,7 @@
         const r = await build.loadCode(code, name);
         if (r) build.say(c.updated ? m.import_imported_ninja({ name: c.name, date: shortDate(c.updated) }) : m.import_imported_ninja_plain({ name: c.name }));
       } else {
-        const data = await gggCharacter(charRealm, c.name);
+        const data = list.source === "profile" ? await profileCharacter(list.realm, list.account, c.name) : await gggCharacter(list.realm, c.name);
         const r = await build.run(() => engine.importCharacter({ data, name }));
         if (r) {
           build.say(m.import_imported({ name: c.name }));
@@ -710,7 +739,7 @@
         const code = await ninjaCharacterCode(list.account, c.name, c.leagueUrl);
         r = await build.run(() => engine.mergeBuild({ code, ...reimport }));
       } else {
-        const data = await gggCharacter(charRealm, c.name);
+        const data = list.source === "profile" ? await profileCharacter(list.realm, list.account, c.name) : await gggCharacter(list.realm, c.name);
         r = await build.run(() => engine.importCharacterInto({ data, ...reimport }));
       }
       if (r) {
@@ -1060,13 +1089,23 @@
     <div class="panel-head">
       <span class="label">{m.import_character()}</span>
       <select class="select sm" bind:value={charSource} title={m.import_source_title()}>
-        <option value="ggg">pathofexile.com</option>
+        <option value="profile">{m.import_source_profile()}</option>
+        <option value="ggg">{m.import_source_sign_in()}</option>
         <option value="ninja">poe.ninja</option>
       </select>
     </div>
     <div class="block">
-      {#if charSource === "ninja"}
+      {#if charSource === "profile" && game.isPoe2}
+        <div class="dim small">{m.import_profile_poe1_only()}</div>
+      {:else if byAccount}
         <div class="charform">
+          {#if charSource === "profile"}
+            <select class="select" bind:value={charRealm} title={m.import_realm()}>
+              <option value="pc">{m.import_realm_pc()}</option>
+              <option value="xbox">{m.import_realm_xbox()}</option>
+              <option value="sony">{m.import_realm_sony()}</option>
+            </select>
+          {/if}
           <input
             class="input grow"
             placeholder={m.import_account_placeholder()}

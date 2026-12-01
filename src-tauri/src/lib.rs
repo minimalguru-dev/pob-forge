@@ -621,6 +621,25 @@ async fn mobalytics_resolve(url: String) -> Result<mobalytics::Resolved, String>
     mobalytics::resolve(&url).await
 }
 
+const PROFILE_POE1_ONLY: &str = "pathofexile.com has public profiles for Path of Exile 1 characters only. Use poe.ninja or a PoB code for Path of Exile 2.";
+
+#[tauri::command]
+async fn character_list(state: State<'_, AppState>, realm: String, account: String) -> Result<character::CharacterList, String> {
+    if state.game() == game::Game::Poe2 {
+        return Err(PROFILE_POE1_ONLY.into());
+    }
+    character::list(&realm, &account).await
+}
+
+/// The character as JSON text for `engine.importCharacter`.
+#[tauri::command]
+async fn character_data(state: State<'_, AppState>, realm: String, account: String, character: String) -> Result<String, String> {
+    if state.game() == game::Game::Poe2 {
+        return Err(PROFILE_POE1_ONLY.into());
+    }
+    character::data(&realm, &account, &character).await
+}
+
 #[tauri::command]
 async fn ninja_characters(state: State<'_, AppState>, account: String) -> Result<ninja::CharacterList, String> {
     ninja::list(state.game(), &account).await
@@ -1399,6 +1418,8 @@ pub fn run() {
             price::price_bulk,
             price::price_predict,
             price::price_stats,
+            character_list,
+            character_data,
             ninja_characters,
             ninja_character_code,
             save_game_build_files,

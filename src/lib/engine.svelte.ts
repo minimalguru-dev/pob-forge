@@ -260,6 +260,18 @@ export interface GameCharacter {
   league?: string;
   level: number;
   current?: boolean;
+  /** Public profile only: Unix seconds. */
+  lastLoginTime?: number;
+}
+
+/** PoE1 public profile, no sign-in. `account` comes back with GGG's casing. */
+export function profileCharacters(realm: string, account: string): Promise<{ account: string; characters: GameCharacter[] }> {
+  return invoke<{ account: string; characters: GameCharacter[] }>("character_list", { realm, account });
+}
+
+/** PoE1 public profile: the character as JSON text for `engine.importCharacter`. */
+export function profileCharacter(realm: string, account: string, character: string): Promise<string> {
+  return invoke<string>("character_data", { realm, account, character });
 }
 
 export interface GggAccount {

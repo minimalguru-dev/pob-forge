@@ -266,3 +266,12 @@ Ovaj zapis vodi razvojni agent. Dodavati samo opažene greške ili dokazive nedo
 - **Ispravak:** `inTotal` je prazan u Base only; `baseModChoices` (price.ts) bira modove kao Awakenedov base preset (fractured, enchant, implicit osim na influenced/fractured bazi, magic T1–T2) s min(2, range); bridge `buy_similar_url` prima `mods[i].fractured` i šalje `fractured.stat_X` kad taj ID postoji; svaki preset pamti svoje vrijednosti modova.
 - **Prevencija:** kod drugog preseta iste pretrage proći svako pravilo koje uklanja ili mijenja filter (totali, isključenja, ID-jevi) i za njega napisati test s itemom kojem ono smeta.
 - **Validacija:** `scripts/price-marks.test.ts` (fractured prsten, cluster jewel); `crates/pob-engine/tests/buy_similar.rs` na stvarnom PoE1 PoB-u; fixture `tests/ui/price.html?fractured` šalje samo fractured life (min 60, `fractured: true`); GGG trade API prihvatio `fractured.stat_3299347043` (jedna anonimna pretraga). U igri neprovjereno.
+
+## 2026-12-01 — Import javnog profila predstavljen kao "legitiman" bez provjere uvjeta i povijesti
+
+- **Simptom:** na pitanje o tuđem OAuth clientu asistent je kao legitimnu alternativu ponudio import po imenu računa (`character-window/*`), provjerio ga uživo na korisnikovom računu i dobio odobrenje za ugradnju.
+- **Dokaz:** `git show 11fd53b`: upstream je taj import uklonio jer "used website endpoints that GGG's terms do not allow"; GGG developer docs: podržani su samo resursi iz API Referencea, reverse-engineering ostalih je protiv Terms of Use 7(i), izvršne aplikacije moraju koristiti public OAuth client. Raniji grep `character-window` nad kodom nije ništa našao jer je kod uklonjen, a `git log` nije pogledan.
+- **Uzrok:** zaključak "PoB to još radi, znači smije se" bez čitanja GGG-ove dokumentacije i povijesti datoteke (`character.rs`).
+- **Ispravak:** ugradnja zaustavljena prije ijedne promjene koda; vlasniku predani nalazi i odluka. Vlasnik je zatim svjesno prihvatio rizik i import je ugrađen (`DEVELOPMENT_LOG.md`, 2026-12-01).
+- **Prevencija:** prije nego se pathofexile.com endpoint nazove dopuštenim, pročitati GGG developer docs (Available Resources, Third-Party Policy) i `git log -S`/`git log -- <datoteka>` za uklonjeni kod s istim ciljem.
+- **Validacija:** nema koda za provjeru; nalaz zapisan u `DEVELOPMENT_LOG.md` (2026-12-01).
