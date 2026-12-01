@@ -7,7 +7,8 @@
 //! /hideout; and the price check key (Ctrl+D) taps Ctrl+C once so the game copies the item under
 //! the cursor. These keys are taken only while the game is in front.
 //!
-//! A card opens next to the cursor and closes as soon as the mouse moves, unless Ctrl is held.
+//! A card opens next to the cursor, or beside the inventory for an item copied in the game, and
+//! closes when the mouse moves away from both the item and the card, unless Ctrl is held.
 //! With Ctrl held the card takes clicks, and a click keeps it open (pinned) until the user clicks
 //! elsewhere or presses Esc. Ctrl is read with `GetAsyncKeyState`, which only reports whether the
 //! key is down.
@@ -226,6 +227,36 @@ const HOLD_AFTER: Duration = Duration::from_millis(300);
 /// How far the overlay draws a card from its anchor (OverlayWindow.svelte).
 const CARD_GAP: f64 = 28.0;
 
+/// Screen rectangle (left, top, right, bottom) in physical pixels.
+type Rect = (f64, f64, f64, f64);
+
+/// The card's rectangle on screen, from its place in the window (logical pixels). None before the
+/// overlay has reported a card.
+fn card_on_screen(card: (f64, f64, f64, f64), window: (f64, f64), scale: f64) -> Option<Rect> {
+    let (x, y, w, h) = card;
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let (left, top) = (window.0 + x * scale, window.1 + y * scale);
+    Some((left, top, left + w * scale, top + h * scale))
+}
+
+fn contains(r: Rect, p: (f64, f64)) -> bool {
+    p.0 >= r.0 && p.0 < r.2 && p.1 >= r.1 && p.1 < r.3
+}
+
+/// The cursor has not left the card: it is within `drift` of where it stood, or on the way to the
+/// card. The card sits beside the inventory, not at the cursor, so the box spanning the cursor's
+/// last place and the card, widened by `drift`, counts as on the way.
+fn in_reach(origin: (f64, f64), card: Option<Rect>, cursor: (f64, f64), drift: f64) -> bool {
+    if (cursor.0 - origin.0).hypot(cursor.1 - origin.1) <= drift {
+        return true;
+    }
+    let Some(r) = card else { return false };
+    let span = (r.0.min(origin.0) - drift, r.1.min(origin.1) - drift, r.2.max(origin.0) + drift, r.3.max(origin.1) + drift);
+    contains(span, cursor)
+}
+
 fn ctrl_down() -> bool {
     crate::game_window::ctrl_held().unwrap_or(false)
 }
@@ -317,14 +348,10 @@ fn spawn_follow(app: AppHandle) {
             let Some(w) = app.get_webview_window(LABEL) else { continue };
             let Ok(c) = app.cursor_position() else { continue };
             let ctrl = ctrl_down();
-            let inside = match w.outer_position() {
-                Ok(p) => {
-                    let (x, y, cw, ch) = state.card;
-                    let (left, top) = (p.x as f64 + x * state.scale, p.y as f64 + y * state.scale);
-                    cw > 0.0 && c.x >= left && c.x < left + cw * state.scale && c.y >= top && c.y < top + ch * state.scale
-                }
-                _ => false,
-            };
+            let card = w.outer_position().ok().and_then(|p| card_on_screen(state.card, (p.x as f64, p.y as f64), state.scale));
+            let cursor = (c.x, c.y);
+            let inside = card.is_some_and(|r| contains(r, cursor));
+            let near = in_reach(origin, card, cursor, DRIFT * state.scale);
             let clickable = (ctrl || state.trade) && inside;
             if clickable != state.clickable {
                 let _ = w.set_ignore_cursor_events(!clickable);
@@ -337,12 +364,18 @@ fn spawn_follow(app: AppHandle) {
             if state.held && !ctrl && inside {
                 // Ctrl let go over the card: the user wants it, so it stays until Esc or a click elsewhere.
                 pin(&app);
+            } else if state.held && !ctrl && state.trade {
+                // Ctrl+D held a little long, let go on the way to the card: the price card is there to be
+                // used, so it closes by the mouse, as after a quick press.
+                let mut f = follow(&app);
+                f.held = false;
+                f.origin = Some(cursor);
             } else if state.held && !ctrl {
                 // Ctrl let go away from the card: done looking.
                 dismiss(&app);
             } else if ctrl || inside || age < GRACE {
-                follow(&app).origin = Some((c.x, c.y));
-            } else if (c.x - origin.0).hypot(c.y - origin.1) > DRIFT * state.scale {
+                follow(&app).origin = Some(cursor);
+            } else if !near {
                 dismiss(&app);
             }
         })
@@ -825,6 +858,30 @@ pub fn overlay_ask(app: AppHandle, text: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_rect_on_screen() {
+        assert_eq!(card_on_screen((0.0, 0.0, 0.0, 0.0), (0.0, 0.0), 1.0), None);
+        // A 1.5x monitor at x 1920: logical (100, 50) 200x300 → physical.
+        assert_eq!(card_on_screen((100.0, 50.0, 200.0, 300.0), (1920.0, 0.0), 1.5), Some((2070.0, 75.0, 2370.0, 525.0)));
+    }
+
+    #[test]
+    fn the_way_to_the_card_keeps_it_open() {
+        // An item in the inventory at (1700, 600); the card left of the inventory, centred.
+        let item = (1700.0, 600.0);
+        let card = Some((900.0, 300.0, 1250.0, 900.0));
+        let drift = 40.0;
+        assert!(in_reach(item, card, (1720.0, 610.0), drift), "a small drift");
+        assert!(in_reach(item, card, (1400.0, 620.0), drift), "half way to the card");
+        assert!(in_reach(item, card, (1260.0, 400.0), drift), "just right of the card");
+        assert!(!in_reach(item, card, (1800.0, 600.0), drift), "away from the card");
+        assert!(!in_reach(item, card, (1400.0, 200.0), drift), "above both");
+        assert!(!in_reach(item, card, (1400.0, 1000.0), drift), "below both");
+        // Before the card has reported its place, only the drift counts.
+        assert!(!in_reach(item, None, (1400.0, 620.0), drift));
+        assert!(in_reach(item, None, (1730.0, 600.0), drift));
+    }
 
     #[test]
     fn only_game_copies_are_read() {

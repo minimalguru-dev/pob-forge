@@ -275,3 +275,12 @@ Ovaj zapis vodi razvojni agent. Dodavati samo opažene greške ili dokazive nedo
 - **Ispravak:** ugradnja zaustavljena prije ijedne promjene koda; vlasniku predani nalazi i odluka. Vlasnik je zatim svjesno prihvatio rizik i import je ugrađen (`DEVELOPMENT_LOG.md`, 2026-12-01).
 - **Prevencija:** prije nego se pathofexile.com endpoint nazove dopuštenim, pročitati GGG developer docs (Available Resources, Third-Party Policy) i `git log -S`/`git log -- <datoteka>` za uklonjeni kod s istim ciljem.
 - **Validacija:** nema koda za provjeru; nalaz zapisan u `DEVELOPMENT_LOG.md` (2026-12-01).
+
+## 2026-12-01 — Price kartica se zatvarala na putu do nje
+
+- **Simptom:** korisnik: overlay kartica ponekad nestane ispod miša, ne zadrži se.
+- **Dokaz:** `spawn_follow` (`overlay.rs`) zatvara karticu kad je kursor nakon `GRACE` (800 ms) dalje od `DRIFT` (40 px) od zadnjeg mjesta i nije na kartici. Od spajanja price checka kartica stoji fiksno lijevo od inventara, pa put od predmeta do nje prelazi prazninu. Ovisi o brzini miša (provjera svakih 25 ms), o tome kreće li miš unutar 800 ms i o udaljenosti predmeta od lijevog ruba inventara; zato "ponekad".
+- **Uzrok:** pravilo od 40 px pisano je za karticu uz kursor i nije prilagođeno kad je sidro premješteno uz inventar.
+- **Ispravak:** `in_reach` (koridor od kursora do kartice); puštanje Ctrl-a izvan price kartice više je ne zatvara odmah.
+- **Prevencija:** kad se mijenja gdje se kartica crta, provjeriti i pravila zatvaranja koja pretpostavljaju gdje je kartica.
+- **Validacija:** Rust testovi za koridor i pravokutnik na ekranu prolaze; u igri neprovjereno.
