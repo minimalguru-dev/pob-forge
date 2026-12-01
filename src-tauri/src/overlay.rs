@@ -318,8 +318,12 @@ fn place_near_cursor(app: &AppHandle) -> Option<Anchor> {
     Some(anchor)
 }
 
-/// Closes the card: the window lets clicks through again and the overlay clears it.
-fn dismiss(app: &AppHandle) {
+/// Closes the card: the window lets clicks through again and the overlay clears it. `reason` goes
+/// to the log, so a card that closed unexpectedly can be traced.
+fn dismiss(app: &AppHandle, reason: &str) {
+    if follow(app).origin.is_some() {
+        log::info!("overlay: card closed ({reason})");
+    }
     *follow(app) = Follow::default();
     let game = app.state::<OverlayState>().game_window.swap(0, Ordering::Relaxed);
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -372,11 +376,11 @@ fn spawn_follow(app: AppHandle) {
                 f.origin = Some(cursor);
             } else if state.held && !ctrl {
                 // Ctrl let go away from the card: done looking.
-                dismiss(&app);
+                dismiss(&app, "Ctrl let go away from the card");
             } else if ctrl || inside || age < GRACE {
                 follow(&app).origin = Some(cursor);
             } else if !near {
-                dismiss(&app);
+                dismiss(&app, "mouse moved away");
             }
         })
         .expect("spawn overlay follow");
@@ -798,21 +802,27 @@ fn pin(app: &AppHandle) {
     }
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.set_ignore_cursor_events(false);
-        // A pinned card takes typing too: the price check's filters.
-        let _ = w.set_focus();
+        // A pinned card takes typing too: the price check's filters. The click that pins it has
+        // usually focused the window already, and focusing it again can blur the page, which
+        // closes a pinned card.
+        if !w.is_focused().unwrap_or(false) {
+            let _ = w.set_focus();
+        }
     }
     let _ = app.emit_to(LABEL, "overlay:pinned", true);
 }
 
+/// `reason`: what in the overlay closed the card (a click outside, Esc, the timer, focus lost).
 #[tauri::command]
-pub fn overlay_dismiss(app: AppHandle) {
-    dismiss(&app);
+pub fn overlay_dismiss(app: AppHandle, reason: Option<String>) {
+    let reason: String = reason.as_deref().unwrap_or("overlay").chars().filter(|c| !c.is_control()).take(40).collect();
+    dismiss(&app, &reason);
 }
 
 /// The price card's own close button and Esc.
 #[tauri::command]
 pub fn overlay_price_done(app: AppHandle) {
-    dismiss(&app);
+    dismiss(&app, "price card closed");
 }
 
 /// The overlay shows something new: the card's rectangle in the window (logical pixels, zero size
@@ -845,7 +855,7 @@ pub fn overlay_repaint(app: AppHandle) {
 #[tauri::command]
 pub fn overlay_ask(app: AppHandle, text: String) {
     set_interact(&app, Some(false));
-    dismiss(&app);
+    dismiss(&app, "asked the assistant");
     let _ = app.emit("overlay:ask", text);
     let window = app.get_webview_window("assistant").or_else(|| app.get_webview_window("main"));
     if let Some(w) = window {

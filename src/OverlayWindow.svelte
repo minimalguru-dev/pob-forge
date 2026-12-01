@@ -117,6 +117,8 @@
   let cardHeight = $state(0);
   /** The cards are drawn 10% larger than their CSS size; placement works in drawn pixels. */
   const ZOOM = 1.1;
+  /** How long a pinned card waits after the page loses focus before it counts as gone. */
+  const BLUR_GRACE_MS = 150;
   const cardWidth = $derived(s?.width ?? 380);
   const drawnWidth = $derived(cardWidth * ZOOM);
   // Beside the cursor; an overlay opened by the interact key with nothing copied sits top right.
@@ -149,7 +151,7 @@
   function show(next: Card) {
     card = next;
     clearTimeout(timer);
-    timer = setTimeout(() => { if (!interact && !pinned) void invoke("overlay_dismiss"); }, (s?.cardSeconds ?? 15) * 1000);
+    timer = setTimeout(() => { if (!interact && !pinned) void invoke("overlay_dismiss", { reason: "timer" }); }, (s?.cardSeconds ?? 15) * 1000);
   }
 
   function clear() {
@@ -170,7 +172,7 @@
   function onWindowPointerDown(e: PointerEvent) {
     if (root?.contains(e.target as Node)) return;
     if (interact) void invoke("overlay_interact", { on: false });
-    if (pinned || card) void invoke("overlay_dismiss");
+    if (pinned || card) void invoke("overlay_dismiss", { reason: "click outside the card" });
   }
 
   async function evaluate(raw: string, kind: string) {
@@ -235,10 +237,20 @@
       }),
       listen<string>("overlay:price-error", (e) => show({ kind: "error", message: e.payload })),
     ];
-    // A pinned card closes on a click back in the game or on Esc.
-    const onBlur = () => { if (pinned) void invoke("overlay_dismiss"); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && (pinned || card)) void invoke("overlay_dismiss"); };
+    // A pinned card closes on a click back in the game or on Esc. WebView2 can blur the page for a
+    // moment while the window is being focused (a click on the card does that), so the card closes
+    // only if the focus is still gone a little later.
+    let blurTimer: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        if (pinned && !document.hasFocus()) void invoke("overlay_dismiss", { reason: "focus left the overlay" });
+      }, BLUR_GRACE_MS);
+    };
+    const onFocus = () => clearTimeout(blurTimer);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && (pinned || card)) void invoke("overlay_dismiss", { reason: "Esc" }); };
     window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onWindowPointerDown);
     void overlay.init();
@@ -252,7 +264,9 @@
     });
     return () => {
       clearTimeout(timer);
+      clearTimeout(blurTimer);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onWindowPointerDown);
       resize.disconnect();
@@ -315,7 +329,7 @@
   {:else if card?.kind === "trade"}
     <section class="panel">
       {#key card.raw}
-        <PriceCard raw={card.raw} onclose={() => void invoke("overlay_dismiss")} />
+        <PriceCard raw={card.raw} onclose={() => void invoke("overlay_dismiss", { reason: "price card closed" })} />
       {/key}
       {#if !pinned && !interact}<p class="dim small hint">{m.price_click_hint()}</p>{/if}
     </section>
