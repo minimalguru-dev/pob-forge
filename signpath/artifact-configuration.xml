@@ -4,17 +4,17 @@
   The release workflow uploads one zip per signing request holding a single .exe: first
   pob-forge.exe, then the NSIS installer. Each must say it is PoE Forge at the release's version,
   passed by the workflow as the "version" parameter.
+  The product-name and product-version restrictions sit on <pe-file>, where SignPath's syntax
+  reference shows them. A wildcard path must match exactly one file unless min-/max-matches say
+  otherwise, which is what each zip holds.
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file-set product-name="PoE Forge" product-version="${version}">
-      <include path="*.exe" />
-      <for-each>
-        <authenticode-sign />
-      </for-each>
-    </pe-file-set>
+    <pe-file path="*.exe" product-name="PoE Forge" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
   </zip-file>
 </artifact-configuration>
