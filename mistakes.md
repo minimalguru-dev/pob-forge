@@ -284,3 +284,12 @@ Ovaj zapis vodi razvojni agent. Dodavati samo opažene greške ili dokazive nedo
 - **Ispravak:** `in_reach` (koridor od kursora do kartice); puštanje Ctrl-a izvan price kartice više je ne zatvara odmah.
 - **Prevencija:** kad se mijenja gdje se kartica crta, provjeriti i pravila zatvaranja koja pretpostavljaju gdje je kartica.
 - **Validacija:** Rust testovi za koridor i pravokutnik na ekranu prolaze; u igri neprovjereno.
+
+## 2026-12-11 — Naredba za R2 upload ispisala tajni ključ u terminalu
+
+- **Simptom:** korisnik je pokrenuo predloženu naredbu za `bun run downloads upload`; uneseni R2 secret access key ostao je vidljiv u terminalu, a agent ga je pročitao kroz `read_terminal` dok je provjeravao je li upload prošao.
+- **Dokaz:** naredba je koristila `Read-Host "…"` bez `-AsSecureString`, pa PowerShell ispisuje upis. Prvi pokušaj je usto pao (`Credential access key has length 64, should be 32`), jer je u polje access key ID upisan secret.
+- **Uzrok:** kod predlaganja naredbe za tajne vrijednosti nije se mislilo na to da je upis vidljiv, ni da će agent čitati taj terminal.
+- **Ispravak:** ključ nigdje nije zapisan (ni u repozitoriju, ni u logu, ni u memoriji); korisniku je preporučeno da taj R2 token obriše u Cloudflareu (napravljen je samo za ovaj upload, GitHub secreti koriste stari).
+- **Prevencija:** za tajne vrijednosti predlagati `Read-Host -AsSecureString` pretvoren u običan string samo za taj proces (`[Runtime.InteropServices.Marshal]::PtrToStringBSTR(...)`), ili da korisnik postavi env varijable sam; nakon takve naredbe ne čitati cijeli terminal, nego provjeriti rezultat neovisno (`downloads check`).
+- **Validacija:** `downloads check`: 702 od 702 datoteke na R2.
