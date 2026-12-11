@@ -43,6 +43,8 @@ class BuildStore {
   skills = $state<Skills | null>(null);
   specs = $state<SpecInfo[]>([]);
   classes = $state<ClassInfo[]>([]);
+  /** The tree version `classes` came from: each tree has its own classes (PoE2 1.0 added Duelist and Shadow). */
+  private classesTree: string | null = null;
   /** PoE1's alternate ascendancies; empty on PoE2. */
   secondaryAscendancies = $state<{ id: number; name: string }[]>([]);
   /** Engine metadata (PoB version, tree versions); fetched once. */
@@ -195,8 +197,9 @@ class BuildStore {
     this.rev = info.rev;
     ledger.follow(info.generation, sidebar);
     this.schedulePresync();
-    if (this.classes.length === 0) {
+    if (this.classes.length === 0 || this.classesTree !== tree.treeVersion) {
       const list = await engine.listClasses();
+      this.classesTree = tree.treeVersion;
       this.classes = list.classes;
       this.secondaryAscendancies = list.secondaryAscendancies ?? [];
     }
@@ -277,6 +280,7 @@ class BuildStore {
     this.classes = [];
     this.secondaryAscendancies = [];
     this.meta = null;
+    this.classesTree = null;
     this.error = null;
     this.lastAutosave = "";
   }

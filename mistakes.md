@@ -293,3 +293,12 @@ Ovaj zapis vodi razvojni agent. Dodavati samo opažene greške ili dokazive nedo
 - **Ispravak:** ključ nigdje nije zapisan (ni u repozitoriju, ni u logu, ni u memoriji); korisniku je preporučeno da taj R2 token obriše u Cloudflareu (napravljen je samo za ovaj upload, GitHub secreti koriste stari).
 - **Prevencija:** za tajne vrijednosti predlagati `Read-Host -AsSecureString` pretvoren u običan string samo za taj proces (`[Runtime.InteropServices.Marshal]::PtrToStringBSTR(...)`), ili da korisnik postavi env varijable sam; nakon takve naredbe ne čitati cijeli terminal, nego provjeriti rezultat neovisno (`downloads check`).
 - **Validacija:** `downloads check`: 702 od 702 datoteke na R2.
+
+## 2026-12-11 — New build nije nudio Duelista ni Shadowa (PoE2 1.0)
+
+- **Simptom:** korisnik na v0.5.18: u dijalogu za novi build nema Duelista ni Shadowa.
+- **Dokaz:** engine na čistom novom buildu vraća obje klase (`pobctl call list_classes`: Duelist id 3, Shadow id 4, stablo 1_0). `BuildStore.sync()` je zvao `list_classes` samo kad je `classes` prazan, dakle jednom po sesiji, iz prvog otvorenog builda.
+- **Uzrok:** pretpostavka da su klase iste za sva stabla jedne igre. Prvi otvoreni PoE2 build na 0_5 (bez Duelista i Shadowa) ostavio je svoj popis i za novi build na 1_0. U dijalogu za novi build to se nije provjeravalo jer nijedno ranije PoE2 stablo nije dodalo klasu.
+- **Ispravak:** `sync()` ponovno dohvaća popis kad se `treeVersion` razlikuje od onog iz kojeg je popis došao (`classesTree`); `reset()` ga briše.
+- **Prevencija:** podatke koji ovise o stablu (klase, ascendancyji) vezati uz verziju stabla, ne uz sesiju ili igru.
+- **Validacija:** `bun run check` 0/0, `bun test scripts` 102 pass. Dijalog u aplikaciji nije isproban (nema fixturea za `CharacterDialog`).
