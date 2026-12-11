@@ -444,8 +444,29 @@ end
 
 -- PoE1's CountAllocNodes stops at the socket count; the weapon-set counts are PoE2's.
 local function countAllocNodes(spec)
-	local used, ascUsed, secAscUsed, sockets, ws1, ws2 = spec:CountAllocNodes()
-	return used or 0, ascUsed or 0, secAscUsed or 0, sockets or 0, ws1 or 0, ws2 or 0
+	local used, ascUsed, secAscUsed, sockets, ws1, ws2, ws3 = spec:CountAllocNodes()
+	return used or 0, ascUsed or 0, secAscUsed or 0, sockets or 0, ws1 or 0, ws2 or 0, ws3 or 0
+end
+
+-- The active weapon set, 1..3. PoE2 PoB from 0.25 keeps `weaponSet` on the item
+-- set (a third set for 1.0); PoE1 and older PoE2 data keep `useSecondWeaponSet`.
+function itemUtil.activeWeaponSet(itemSet)
+	itemSet = itemSet or build.itemsTab.activeItemSet
+	if itemSet.weaponSet ~= nil then return tonumber(itemSet.weaponSet) or 1 end
+	return itemSet.useSecondWeaponSet and 2 or 1
+end
+
+-- How many weapon sets the build has: 3 when PoB grants an additional one.
+function itemUtil.weaponSetCount()
+	local tab = build.itemsTab
+	if not tab.GetWeaponSetCount then return 2 end
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	return math.max(tab:GetWeaponSetCount(), env and env.modDB and tab:GetWeaponSetCount(env.modDB) or 2)
+end
+
+-- "Weapon 1 Swap" / "Weapon 1 Set 3" belong to an inactive set when that one is not chosen.
+function itemUtil.isSwapSlot(name)
+	return name:find(" Swap", 1, true) ~= nil or name:find(" Set 3", 1, true) ~= nil
 end
 
 -- PoB's gem data has no character level requirement (grantedEffect levels all
@@ -875,16 +896,23 @@ M.get_build = function()
 	local spec = build.spec
 	local out = build.calcsTab.mainOutput
 	-- Same arithmetic as buildMode:EstimatePlayerProgress.
-	local used, ascUsed, secAscUsed, socketsUsed, ws1, ws2 = countAllocNodes(spec)
+	local used, ascUsed, secAscUsed, socketsUsed, ws1, ws2, ws3 = countAllocNodes(spec)
 	local extra = out and out.ExtraPoints or 0
 	local extraWs = out and out.PassivePointsToWeaponSetPoints or 0
+	local wsCount = IS_POE2 and math.max(itemUtil.weaponSetCount(), ws3 > 0 and 3 or 2) or 2
+	local wsShared = -math.max(ws1, ws2, ws3)
+	for set, n in ipairs({ ws1, ws2, ws3 }) do
+		if set <= wsCount then wsShared = wsShared + n end
+	end
 	local points = {
-		used = used - math.min(ws1, ws2),
+		used = used - wsShared,
 		max = IS_POE2 and (99 + (build.maxWeaponSets or 0) + extra) or (99 + 23 + extra),
 		ascUsed = ascUsed,
 		ascMax = 8,
 		weaponSet1Used = ws1 or 0,
 		weaponSet2Used = ws2 or 0,
+		weaponSet3Used = ws3 or 0,
+		weaponSetCount = wsCount,
 		weaponSetMax = (build.maxWeaponSets or 0) + extraWs,
 		socketsUsed = socketsUsed or 0,
 		requiredLevelText = opt(build.controls.pointDisplay and build.controls.pointDisplay.req),
@@ -1586,7 +1614,7 @@ M.get_tree_state = function()
 	ensureBuild()
 	local spec = build.spec
 	local alloc = array({})
-	local weaponSetNodes = { array({}), array({}) }
+	local weaponSetNodes = { array({}), array({}), array({}) }
 	-- Nodes whose content differs from tree.json: attribute nodes switched to
 	-- Str/Dex/Int, and `isSwitchable` ascendancy variants (e.g. Abyssal Lich).
 	-- The renderer overlays these onto its static model.
@@ -1633,6 +1661,7 @@ M.get_tree_state = function()
 	table.sort(alloc)
 	table.sort(weaponSetNodes[1])
 	table.sort(weaponSetNodes[2])
+	table.sort(weaponSetNodes[3])
 	local sockets = array({})
 	-- Every socket in the spec, cluster jewel sub-sockets included; tree.sockets
 	-- has only the base tree's.
@@ -1735,7 +1764,12 @@ M.get_tree_state = function()
 		end
 		table.sort(granted, function(a, b) return a.id < b.id end)
 	end
-	local used, ascUsed, secondaryAscUsed, socketCount, ws1Used, ws2Used = countAllocNodes(spec)
+	local used, ascUsed, secondaryAscUsed, socketCount, ws1Used, ws2Used, ws3Used = countAllocNodes(spec)
+	local weaponSetCount = IS_POE2 and math.max(itemUtil.weaponSetCount(), ws3Used > 0 and 3 or 2) or 2
+	-- A point buys a node in every weapon set, so PoB charges only the most used set (Build:EstimatePlayerProgress).
+	local wsUsed = { ws1Used, ws2Used, ws3Used }
+	local wsShared = -math.max(ws1Used, ws2Used, ws3Used)
+	for set = 1, weaponSetCount do wsShared = wsShared + wsUsed[set] end
 	local level = build.characterLevel or 1
 	local extra = (build.calcsTab.mainOutput or {}).ExtraPoints or 0
 	local questLow, questHigh, extraLow, extraHigh = questPointsForLevel(level, extra)
@@ -1751,15 +1785,17 @@ M.get_tree_state = function()
 		unsupported = unsupported,
 		weaponSet1Nodes = weaponSetNodes[1],
 		weaponSet2Nodes = weaponSetNodes[2],
-		-- A point buys a node in either weapon set, so PoB charges only the larger set.
+		weaponSet3Nodes = weaponSetNodes[3],
+		weaponSetCount = weaponSetCount,
 		pointsUsed = used,
-		passivePointsSpent = used - math.min(ws1Used, ws2Used),
-		mainTreePointsUsed = used - ws1Used - ws2Used,
+		passivePointsSpent = used - wsShared,
+		mainTreePointsUsed = used - ws1Used - ws2Used - ws3Used,
 		ascendancyPointsUsed = ascUsed,
 		secondaryAscendancyPointsUsed = secondaryAscUsed,
 		jewelSocketsUsed = socketCount,
 		weaponSet1PointsUsed = ws1Used,
 		weaponSet2PointsUsed = ws2Used,
+		weaponSet3PointsUsed = ws3Used,
 		weaponSetPointsAvailablePerSet = IS_POE2 and 24 or 0,
 		-- PoB tracks points spent but not the budget. Levels give 1 point each
 		-- after the first; the rest are campaign quest rewards, which depend on
@@ -1796,7 +1832,8 @@ end
 -- Only the tree view sends a weapon set, so every other caller allocates into the main tree.
 local function weaponSetParam(p)
 	local mode = IS_POE2 and tonumber(p and p.weaponSet) or 0
-	return (mode == 1 or mode == 2) and mode or 0
+	if mode == 3 and itemUtil.weaponSetCount() < 3 then return 0 end
+	return (mode == 1 or mode == 2 or mode == 3) and mode or 0
 end
 
 local function withAllocMode(mode, fn, ...)
@@ -2139,6 +2176,17 @@ local function treeClick(p, node)
 	end
 
 	local target = spec.nodes[node.id]
+	if target and target.path and target.isMultipleChoiceVariant then
+		-- PoE2 1.0 (e.g. Lessons in War): PoB asks which option to take (TreeTab:ModifyVariantPopup).
+		local effect = tonumber(p.variant)
+		if not effect then return nodeUtil.variantChoice(target) end
+		if not spec:SwitchVariantNode(target.id, effect) then error("unknown option " .. tostring(p.variant) .. " for " .. tostring(target.dn), 0) end
+		target = spec.nodes[node.id]
+		spec:AllocNode(target)
+		spec:AddUndoState()
+		refresh()
+		return M.get_tree_state()
+	end
 	if target and target.path then
 		if target.isAttribute then
 			if not attr then
@@ -2182,6 +2230,32 @@ M.select_mastery = function(p)
 	spec.tree:ProcessStats(node)
 	spec.masterySelections[node.id] = effect.id
 	if not node.alloc then spec:AllocNode(node) end
+	spec:AddUndoState()
+	refresh()
+	return M.get_tree_state()
+end
+
+-- The options of a multiple choice node and the one taken, as needsVariant.
+function nodeUtil.variantChoice(node)
+	local tnode = build.spec.tree.nodes[node.id] or node
+	local options = array({})
+	for _, o in ipairs(tnode.options or {}) do
+		options[#options + 1] = { effect = o.effectId, name = opt(o.name or o.dn), icon = opt(o.icon), stats = strArray(o.sd or o.stats) }
+	end
+	local chosen = build.spec.hashOverrides and build.spec.hashOverrides[node.id]
+	return { needsVariant = true, id = node.id, name = opt(tnode.dn), options = options, selected = opt(chosen and chosen.variantEffectId) }
+end
+
+-- Change the option of an allocated multiple choice node (PoE2 1.0), or list them without `variant`.
+M.switch_variant = function(p)
+	ensureBuild()
+	local node = requireNode(p)
+	local spec = build.spec
+	if not node.isMultipleChoiceVariant or not spec.SwitchVariantNode then error("params.id must be a multiple choice node", 0) end
+	local effect = tonumber(p.variant)
+	if not effect then return nodeUtil.variantChoice(node) end
+	if not spec:SwitchVariantNode(node.id, effect) then error("unknown option " .. tostring(p.variant) .. " for " .. tostring(node.dn), 0) end
+	if spec.nodes[node.id].alloc then spec:BuildAllDependsAndPaths() end
 	spec:AddUndoState()
 	refresh()
 	return M.get_tree_state()
@@ -3092,7 +3166,9 @@ M.list_slots = function()
 	return {
 		slots = slots,
 		activeItemSet = build.itemsTab.activeItemSetId,
-		useSecondWeaponSet = build.itemsTab.activeItemSet.useSecondWeaponSet == true,
+		useSecondWeaponSet = itemUtil.activeWeaponSet() == 2,
+		weaponSet = itemUtil.activeWeaponSet(),
+		weaponSetCount = itemUtil.weaponSetCount(),
 	}
 end
 
@@ -4783,7 +4859,7 @@ M.item_preview = function(p)
 	local tab = build.itemsTab
 	-- Jewel/socket availability is normally updated by the legacy draw path.
 	M.list_slots()
-	local weaponSet = build.calcsTab.mainEnv.weaponSet or (tab.activeItemSet.useSecondWeaponSet and 2 or 1)
+	local weaponSet = build.calcsTab.mainEnv.weaponSet or itemUtil.activeWeaponSet()
 	for _, slot in ipairs(tab.orderedSlots) do
 		if not slot.inactive and (not slot.weaponSet or slot.weaponSet == weaponSet)
 			and (slot.weaponSet or slot.shown()) and tab:IsItemValidForSlot(item, slot.slotName) then
@@ -4806,7 +4882,7 @@ M.item_evaluate = function(p)
 	M.list_slots()
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local before = gearUtil.optHeadline(calcBase)
-	local weaponSet = build.calcsTab.mainEnv.weaponSet or (tab.activeItemSet.useSecondWeaponSet and 2 or 1)
+	local weaponSet = build.calcsTab.mainEnv.weaponSet or itemUtil.activeWeaponSet()
 	-- Mirrors ItemsTab's itemChangesPassiveTree: these need a rebuilt tree PoB keeps private.
 	local changesTree = item.type == "Jewel" and item.jewelData
 		and (item.jewelData.conqueredBy or item.jewelRadiusIndex and (item.jewelData.intuitiveLeapLike or item.jewelData.impossibleEscapeKeystone))
@@ -7513,7 +7589,7 @@ M.merge_build = function(p)
 		end
 		for name, theirSlot in pairs(entry.itemsTab.slots) do
 			local theirs = not theirSlot.nodeId and theirSlot.selItemId ~= 0 and entry.itemsTab.items[theirSlot.selItemId]
-			if theirs and itemsTab.slots[name] and not (p.ignoreWeaponSwap and name:find("Swap")) then
+			if theirs and itemsTab.slots[name] and not (p.ignoreWeaponSwap and itemUtil.isSwapSlot(name)) then
 				local mine = cmpUtil.copyItem(theirs)
 				if mine then itemsTab.slots[name]:SetSelItemId(mine.id) end
 			end
@@ -7863,6 +7939,8 @@ M.import_game_build = function(p)
 		Offhand1 = "Weapon 2",
 		Weapon2 = "Weapon 1 Swap",
 		Offhand2 = "Weapon 2 Swap",
+		Weapon3 = IS_POE2 and "Weapon 1 Set 3" or nil,
+		Offhand3 = IS_POE2 and "Weapon 2 Set 3" or nil,
 		Helm1 = "Helmet",
 		BodyArmour1 = "Body Armour",
 		Gloves1 = "Gloves",
@@ -8010,6 +8088,8 @@ M.export_game_build = function(p)
 		["Weapon 2"] = "Offhand1",
 		["Weapon 1 Swap"] = "Weapon2",
 		["Weapon 2 Swap"] = "Offhand2",
+		["Weapon 1 Set 3"] = "Weapon3",
+		["Weapon 2 Set 3"] = "Offhand3",
 		["Helmet"] = "Helm1",
 		["Body Armour"] = "BodyArmour1",
 		["Gloves"] = "Gloves1",
@@ -8220,12 +8300,23 @@ M.export_game_build = function(p)
 	}) })
 end
 
--- Weapon set I/II, including PoB's main-skill hand-off to a group socketed in
--- the newly active set.
+-- Weapon set I/II (and III when PoE2 grants it). PoE1 hands the main skill to a
+-- group socketed in the newly active set; PoE2 PoB 0.25 instead picks the set
+-- from the main skill group in its calculation (SkillsTab:GetSocketGroupWeaponSet).
 M.set_weapon_set = function(p)
 	ensureBuild()
-	local wantSecond = tonumber(p and p.set) == 2
 	local itemsTab = build.itemsTab
+	if itemsTab.activeItemSet.weaponSet ~= nil then
+		local set = math.floor(tonumber(p and p.set) or 1)
+		if set < 1 or set > itemUtil.weaponSetCount() then error("weapon set " .. tostring(p and p.set) .. " is not available", 0) end
+		if itemsTab.activeItemSet.weaponSet ~= set then
+			itemsTab.activeItemSet.weaponSet = set
+			itemsTab:AddUndoState()
+			refresh()
+		end
+		return M.list_slots()
+	end
+	local wantSecond = tonumber(p and p.set) == 2
 	if itemsTab.activeItemSet.useSecondWeaponSet == wantSecond then
 		return M.list_slots()
 	end
@@ -10400,7 +10491,7 @@ M.reference_builds = function(p)
 
 	local slots = {}
 	for _, slot in ipairs(build.itemsTab.orderedSlots) do
-		if not slot.nodeId and not slot.slotName:find("Swap") then slots[#slots + 1] = slot.slotName end
+		if not slot.nodeId and not itemUtil.isSwapSlot(slot.slotName) then slots[#slots + 1] = slot.slotName end
 	end
 
 	-- The open build first: a CompareEntry wipes the shared calc cache.

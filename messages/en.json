@@ -1239,6 +1239,8 @@
   "tree_set_all": "All",
   "tree_set_1": "Weapon set I",
   "tree_set_2": "Weapon set II",
+  "tree_set_3": "Weapon set III",
+  "tree_variant_choose": "Choose an option",
   "set_menu": "Set actions",
   "set_new": "New set",
   "set_copy": "Copy set",

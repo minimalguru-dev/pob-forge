@@ -575,6 +575,104 @@ pub fn build_sprites(src_tree: &Path, art_root: &Path, dest_tree: &Path, version
     Ok(stats)
 }
 
+/// PoE2 from tree 1_0 on: plain WebP atlases listed in tree.lua's
+/// `spriteCoords[file][name] = {x, y, w, h}` (PassiveTree.lua spriteMap)
+/// instead of DDS arrays in `ddsCoords`. Icon sheets are masked to circles
+/// and get LODs; a sheet this large is split into a file per sprite, so only
+/// the sprites in view decode; the rest are copied as they are.
+pub fn build_sprite_coords(coords: &serde_json::Map<String, serde_json::Value>, sheet_dir: &Path, art_root: &Path, dest_tree: &Path, version: &str) -> Result<AssetStats> {
+    const SPLIT_PIXELS: u64 = 4_000_000;
+    let web = dest_tree.join("web");
+    if web.exists() {
+        fs::remove_dir_all(&web)?;
+    }
+    fs::create_dir_all(&web)?;
+    let mut manifest = Manifest { version: version.to_string(), ..Default::default() };
+    let mut stats = AssetStats::default();
+    let num = |r: &serde_json::Value, k: &str| r.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0).round() as u32;
+    for (file, names) in coords {
+        let src = sheet_dir.join(file);
+        if !src.is_file() {
+            stats.skipped.push(format!("{file}: missing"));
+            continue;
+        }
+        let stem = file.rsplit_once('.').map_or(file.as_str(), |(stem, _)| stem);
+        let icons = stem.starts_with("skills");
+        let rects: Vec<(&String, Rect)> = names
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(name, r)| (name, (num(r, "x"), num(r, "y"), num(r, "w"), num(r, "h"))))
+            .collect();
+        let largest = rects.iter().map(|(_, r)| r.2.max(r.3)).max().unwrap_or(0);
+        let (w, h) = image::image_dimensions(&src).with_context(|| format!("read {}", src.display()))?;
+        let split = !icons && w as u64 * h as u64 >= SPLIT_PIXELS;
+        stats.sheets += 1;
+        if split {
+            let img = image::open(&src).with_context(|| format!("read {}", src.display()))?.to_rgba8();
+            let mut crops: BTreeMap<Rect, String> = BTreeMap::new();
+            for (name, (x, y, rw, rh)) in &rects {
+                let (x, y, rw, rh) = (*x, *y, *rw, *rh);
+                if x + rw > w || y + rh > h || rw == 0 || rh == 0 {
+                    stats.skipped.push(format!("{file}: {name} outside the sheet"));
+                    continue;
+                }
+                let crop_file = match crops.get(&(x, y, rw, rh)) {
+                    Some(f) => f.clone(),
+                    None => {
+                        let crop = image::imageops::crop_imm(&img, x, y, rw, rh).to_image();
+                        let rel = format!("{stem}/{}.webp", crops.len());
+                        fs::create_dir_all(web.join(stem))?;
+                        let out = web.join(&rel);
+                        save_webp(&crop, &out, Some(90.0))?;
+                        stats.files += 1;
+                        stats.bytes += fs::metadata(&out)?.len();
+                        let f = format!("TreeData/{version}/web/{rel}");
+                        let (list, n, b) = write_lods(&crop, rw.max(rh), 64, &web, version, &rel)?;
+                        stats.files += n;
+                        stats.bytes += b;
+                        if !list.is_empty() {
+                            manifest.lods.insert(f.clone(), list);
+                        }
+                        crops.insert((x, y, rw, rh), f.clone());
+                        f
+                    }
+                };
+                manifest.assets.insert((*name).clone(), AssetRect { file: crop_file, x: 0, y: 0, w: rw, h: rh, ow: rw, oh: rh, round: false });
+                stats.layers += 1;
+            }
+            continue;
+        }
+        let out_name = format!("{stem}.webp");
+        let out = web.join(&out_name);
+        let mut img = image::open(&src).with_context(|| format!("read {}", src.display()))?.to_rgba8();
+        if icons {
+            for (_, (x, y, rw, rh)) in &rects {
+                mask_round(&mut img, *x, *y, *rw, *rh);
+            }
+            save_webp(&img, &out, Some(90.0))?;
+        } else {
+            fs::copy(&src, &out).with_context(|| format!("copy {}", src.display()))?;
+        }
+        stats.files += 1;
+        stats.bytes += fs::metadata(&out)?.len();
+        let file_key = format!("TreeData/{version}/web/{out_name}");
+        let (list, n, b) = write_lods(&img, largest, if icons { 16 } else { 64 }, &web, version, &out_name)?;
+        stats.files += n;
+        stats.bytes += b;
+        if !list.is_empty() {
+            manifest.lods.insert(file_key.clone(), list);
+        }
+        for (name, (x, y, rw, rh)) in rects {
+            manifest.assets.insert(name.clone(), AssetRect { file: file_key.clone(), x, y, w: rw, h: rh, ow: rw, oh: rh, round: icons });
+            stats.layers += 1;
+        }
+    }
+    copy_standalone(art_root, &web, version, &ring_entries(), &mut manifest, &mut stats)?;
+    fs::write(web.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+    Ok(stats)
+}
+
 /// x, y, w, h in sheet pixels.
 type Rect = (u32, u32, u32, u32);
 

@@ -278,6 +278,10 @@ fn main() -> Result<()> {
         let build_tree = workspace.join("target").join("tree-art").join("build").join(game.id()).join(&latest);
         let a = if src_tree.join("sprites.lua").is_file() {
             assets::build_sprites(&src_tree, &tree_root, &build_tree, &latest)?
+        } else if let Some(coords) = sprite_coords(&src_tree)? {
+            let sheets = webp_dir(&src_tree, &pob_tree_root.join(&latest));
+            println!("tree sprite sheets: {}", sheets.display());
+            assets::build_sprite_coords(&coords, &sheets, &tree_root, &build_tree, &latest)?
         } else {
             let sheets = sheet_dir(&src_tree, &pob_tree_root.join(&latest));
             println!("tree sheets: {}", sheets.display());
@@ -437,6 +441,22 @@ fn listed_tree_versions(game_versions: &Path) -> Result<Vec<String>> {
 /// Where the newest PoE2 tree's DDS sheets are; they stay in the PoB checkout until tree art is served from R2.
 fn sheet_dir(own: &Path, pob: &Path) -> PathBuf {
     let has_sheets = fs::read_dir(own).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".dds.zst"));
+    if has_sheets { own.to_path_buf() } else { pob.to_path_buf() }
+}
+
+/// tree.lua's `spriteCoords` (PoE2 from tree 1_0), when it lists any sheet.
+fn sprite_coords(tree: &Path) -> Result<Option<serde_json::Map<String, serde_json::Value>>> {
+    let value = if tree.join("tree.json").is_file() {
+        serde_json::from_slice(&fs::read(tree.join("tree.json"))?)?
+    } else {
+        lua_json::eval_file(&tree.join("tree.lua"))?
+    };
+    Ok(value.get("spriteCoords").and_then(|v| v.as_object()).filter(|m| !m.is_empty()).cloned())
+}
+
+/// Where the newest PoE2 tree's WebP sheets are: ours when trees/ has them, else the PoB checkout.
+fn webp_dir(own: &Path, pob: &Path) -> PathBuf {
+    let has_sheets = fs::read_dir(own).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".webp"));
     if has_sheets { own.to_path_buf() } else { pob.to_path_buf() }
 }
 

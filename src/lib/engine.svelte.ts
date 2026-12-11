@@ -550,6 +550,9 @@ export interface Points {
   ascMax: number;
   weaponSet1Used: number;
   weaponSet2Used: number;
+  weaponSet3Used?: number;
+  /** 3 when PoE2 grants an additional weapon set (Manifold Master), else 2. */
+  weaponSetCount?: number;
   weaponSetMax: number;
   socketsUsed: number;
   requiredLevelText: string | null;
@@ -693,9 +696,12 @@ export interface TreeState {
   unsupported?: Record<string, string[]>;
   weaponSet1Nodes: number[];
   weaponSet2Nodes: number[];
+  weaponSet3Nodes?: number[];
+  /** 3 when PoE2 grants an additional weapon set, else 2. */
+  weaponSetCount?: number;
   /** Counts weapon-set nodes too; use passivePointsSpent against a point budget. */
   pointsUsed: number;
-  /** What PoB charges the budget: main-tree nodes plus the larger weapon set. */
+  /** What PoB charges the budget: main-tree nodes plus the most used weapon set. */
   passivePointsSpent: number;
   mainTreePointsUsed: number;
   ascendancyPointsUsed: number;
@@ -703,6 +709,7 @@ export interface TreeState {
   jewelSocketsUsed: number;
   weaponSet1PointsUsed: number;
   weaponSet2PointsUsed: number;
+  weaponSet3PointsUsed?: number;
   weaponSetPointsAvailablePerSet: number;
   characterLevel: number;
   pointsFromLevels: number;
@@ -762,6 +769,24 @@ export interface TreeClickResult extends Partial<TreeState> {
   id?: number;
   /** Why the click was refused in this weapon set mode; nothing changed. */
   blocked?: string;
+  /** PoE2 1.0: a multiple choice passive (e.g. Lessons in War) needs an option. */
+  needsVariant?: boolean;
+  options?: VariantOption[];
+}
+
+export interface VariantOption {
+  effect: number;
+  name: string | null;
+  icon: string | null;
+  stats: string[];
+}
+
+export interface VariantChoice {
+  needsVariant: true;
+  id: number;
+  name: string | null;
+  options: VariantOption[];
+  selected: number | null;
 }
 
 export interface NodeInfo extends Record<string, unknown> {
@@ -772,8 +797,8 @@ export interface NodeInfo extends Record<string, unknown> {
   masterySelected: number | null;
 }
 
-/** Where a tree click allocates: 0 is the main tree, 1 and 2 are the weapon sets. */
-export type WeaponSetMode = 0 | 1 | 2;
+/** Where a tree click allocates: 0 is the main tree, 1 to 3 are the weapon sets (3 only when granted). */
+export type WeaponSetMode = 0 | 1 | 2 | 3;
 
 export interface HoverInfo {
   id: number;
@@ -1050,7 +1075,7 @@ export interface BuildSummary {
   metaSkills: number;
   skills: SkillRow[];
   pointsUsed: number;
-  /** What PoB charges the budget: main-tree nodes plus the larger weapon set. */
+  /** What PoB charges the budget: main-tree nodes plus the most used weapon set. */
   passivePointsSpent: number;
   extraPoints: number;
   pointsAvailableMin: number;
@@ -1182,6 +1207,9 @@ export interface SlotsResponse {
   slots: SlotInfo[];
   activeItemSet: number;
   useSecondWeaponSet: boolean;
+  /** The active weapon set, 1 to 3. */
+  weaponSet?: number;
+  weaponSetCount?: number;
 }
 
 export interface ItemInfo {
@@ -1875,9 +1903,11 @@ export const engine = {
   nodeHover: (id: number, weaponSet: WeaponSetMode = 0) => call<HoverInfo>("node_hover", { id, weaponSet }),
   nodeCompare: (id: number, opts?: { weaponSet?: WeaponSetMode; path?: number[] }) =>
     call<NodeCompare>("node_compare", { id, ...opts }),
-  treeClick: (id: number, opts?: { attribute?: number; confirm?: "reset" | "connect"; weaponSet?: WeaponSetMode }) =>
+  treeClick: (id: number, opts?: { attribute?: number; confirm?: "reset" | "connect"; weaponSet?: WeaponSetMode; variant?: number }) =>
     call<TreeClickResult>("tree_click", { id, ...opts }),
   switchAttribute: (id: number, attribute: number) => call<TreeState>("switch_attribute", { id, attribute }),
+  variantChoice: (id: number) => call<VariantChoice>("switch_variant", { id }),
+  switchVariant: (id: number, variant: number) => call<TreeState>("switch_variant", { id, variant }),
   treeUndo: () => call<TreeState>("tree_undo"),
   treeRedo: () => call<TreeState>("tree_redo"),
   exportTreeUrl: () => call<{ url: string }>("export_tree_url"),
@@ -1969,7 +1999,7 @@ export const engine = {
     call<{ ok: boolean; itemId: number; slot: string; itemName: string; variants: string[]; mods: string[] }>("item_db_equip", { db, name, slotName, variants }),
   itemRaw: (itemId: number) => call<{ raw: string }>("item_raw", { itemId }),
   itemEdit: (text: string, itemId?: number, generation?: number) => call<{ ok: boolean; itemId: number; name: string }>("item_edit", { text, itemId, generation }),
-  setWeaponSet: (set: 1 | 2) => call<SlotsResponse>("set_weapon_set", { set }),
+  setWeaponSet: (set: 1 | 2 | 3) => call<SlotsResponse>("set_weapon_set", { set }),
   craftBases: () => call<{ types: string[]; bases: Record<string, CraftBase[]> }>("craft_bases"),
   craftItem: (opts: { type: string; baseName: string; rarity?: string; title?: string; equip?: boolean }) =>
     call<{ ok: boolean; itemId: number; name: string; crafted: boolean }>("craft_item", opts),

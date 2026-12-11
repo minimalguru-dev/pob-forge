@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-  import { engine, poolStatus, powerScanParallel, type JewelRadius, type MasteryEffect, type NodeCompare, type NodeTattoos, type PowerStat, type SocketedJewel, type Tooltip, type TreePower, type WeaponSetMode } from "$lib/engine.svelte";
+  import { engine, poolStatus, powerScanParallel, type JewelRadius, type MasteryEffect, type VariantOption, type NodeCompare, type NodeTattoos, type PowerStat, type SocketedJewel, type Tooltip, type TreePower, type WeaponSetMode } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
   import { ui } from "$lib/state/ui.svelte";
   import { game } from "$lib/state/game.svelte";
@@ -152,6 +152,8 @@
 
   // follow-ups requested by the engine's click handler
   let attrMenu = $state<{ id: number; x: number; y: number } | null>(null);
+  /** PoE2 1.0 multiple choice passive (e.g. Lessons in War): which option to take. */
+  let variantMenu = $state<{ id: number; name: string; x: number; y: number; options: VariantOption[]; selected: number | null } | null>(null);
   let masteryMenu = $state<{ id: number; name: string; x: number; y: number; effects: MasteryEffect[]; selected: number | null } | null>(null);
   // PoE1 tattoos replace a node's modifier; reached by right-clicking the node.
   let tattooMenu = $state<{ id: number; x: number; y: number; info: NodeTattoos } | null>(null);
@@ -209,10 +211,17 @@
     return () => (live = false);
   });
   const weaponSets = $derived(
-    new Map<number, number>([...(build.tree?.weaponSet1Nodes ?? []).map((id) => [id, 1] as const), ...(build.tree?.weaponSet2Nodes ?? []).map((id) => [id, 2] as const)]),
+    new Map<number, number>([
+      ...(build.tree?.weaponSet1Nodes ?? []).map((id) => [id, 1] as const),
+      ...(build.tree?.weaponSet2Nodes ?? []).map((id) => [id, 2] as const),
+      ...(build.tree?.weaponSet3Nodes ?? []).map((id) => [id, 3] as const),
+    ]),
   );
   const wsMode = $derived<WeaponSetMode>(game.isPoe2 ? ui.treeWeaponSet : 0);
   const wsMax = $derived(build.info?.points.weaponSetMax ?? 0);
+  /** PoE2 1.0: 3 when the build has a third weapon set (Manifold Master). */
+  const wsCount = $derived(Math.max(build.tree?.weaponSetCount ?? 2, (build.tree?.weaponSet3PointsUsed ?? 0) > 0 ? 3 : 2));
+  const SET_ROMAN = ["", "I", "II", "III"];
   const overrides = $derived(build.tree?.overrides ?? {});
   const sockets = $derived(new Map((build.tree?.sockets ?? []).map((s) => [s.nodeId, s])));
 
@@ -278,15 +287,17 @@
     Active: { outer: "#5d4717", inner: "#d9b256", ow: 14, iw: 7 },
     Set1Path: { outer: "#270004", inner: "#860010", ow: 13, iw: 5 },
     Set2Path: { outer: "#092a11", inner: "#1f913a", ow: 13, iw: 5 },
+    Set3Path: { outer: "#071a2e", inner: "#1d5f9e", ow: 13, iw: 5 },
     Set1: { outer: "#500003", inner: "#bc000b", ow: 14, iw: 7 },
     Set2: { outer: "#12470a", inner: "#2bb228", ow: 14, iw: 7 },
+    Set3: { outer: "#0c2c4f", inner: "#3a8fe6", ow: 14, iw: 7 },
     CompareGain: { outer: "#173d24", inner: "#67d38a", ow: 13, iw: 6 },
     CompareLoss: { outer: "#4a1616", inner: "#f06a6a", ow: 13, iw: 6 },
     Depend: { outer: "#4a1616", inner: "#f06a6a", ow: 14, iw: 7 },
   } as const;
   type LineState = keyof typeof LINE;
-  // PoB's NEGATIVE and POSITIVE colour codes, which it multiplies into weapon set art.
-  const SET_TINT = ["", "#dd0022", "#33ff77"];
+  // PoB's NEGATIVE, POSITIVE and WEAPONSET3 colour codes, which it multiplies into weapon set art.
+  const SET_TINT = ["", "#dd0022", "#33ff77", "#40a0ff"];
 
   function toScreen(x: number, y: number): [number, number] {
     return [(x - cx) * scale + w / 2, (y - cy) * scale + h / 2];
@@ -484,11 +495,11 @@
     if (promoted(a, S) && promoted(b, S)) return "Intermediate";
     if (aa && ab && (sa === 0 || sb === 0 || sa === sb)) {
       const set = a.asc ? 0 : sa || sb;
-      return set === 1 ? "Set1" : set === 2 ? "Set2" : "Active";
+      return set === 1 ? "Set1" : set === 2 ? "Set2" : set === 3 ? "Set3" : "Active";
     }
     if (S.path.size) {
       const q = (n: TNode, s: number) => n.id === S.hover?.id || S.path.has(n.id) || (S.alloc.has(n.id) && (s === 0 || s === S.mode));
-      if (q(a, sa) && q(b, sb)) return a.asc || S.mode === 0 ? "Intermediate" : S.mode === 1 ? "Set1Path" : "Set2Path";
+      if (q(a, sa) && q(b, sb)) return a.asc || S.mode === 0 ? "Intermediate" : S.mode === 1 ? "Set1Path" : S.mode === 2 ? "Set2Path" : "Set3Path";
     }
     return "Normal";
   }
@@ -947,7 +958,7 @@
     return age < end;
   }
 
-  const EDGE_ORDER = ["Normal", "Intermediate", "Set1Path", "Set2Path", "Active", "Set1", "Set2", "CompareGain", "CompareLoss", "Depend"] as const;
+  const EDGE_ORDER = ["Normal", "Intermediate", "Set1Path", "Set2Path", "Set3Path", "Active", "Set1", "Set2", "Set3", "CompareGain", "CompareLoss", "Depend"] as const;
   const EDGE_INDEX = Object.fromEntries(EDGE_ORDER.map((s, i) => [s, i])) as Record<LineState, number>;
   const edgeBuckets: TEdge[][] = Array.from({ length: EDGE_ORDER.length * 2 }, () => [] as TEdge[]);
   // Below this many pixels the frame art is a smudge, so the nodes are drawn
@@ -1772,7 +1783,7 @@
   function onWheel(e: WheelEvent) {
     e.preventDefault();
     if (e.altKey && game.isPoe2) {
-      if (e.deltaY) setWeaponSet(Math.max(0, Math.min(2, wsMode + (e.deltaY < 0 ? 1 : -1))) as WeaponSetMode);
+      if (e.deltaY) setWeaponSet(Math.max(0, Math.min(wsCount, wsMode + (e.deltaY < 0 ? 1 : -1))) as WeaponSetMode);
       return;
     }
     const rect = canvas!.getBoundingClientRect();
@@ -1795,6 +1806,7 @@
 
   function onPointerDown(e: PointerEvent) {
     attrMenu = null;
+    variantMenu = null;
     masteryMenu = null;
     tattooMenu = null;
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
@@ -1938,7 +1950,10 @@
     }
     if (button === 2) {
       if (n.isAttribute) attrMenu = { id: n.id, x: mouse.x, y: mouse.y };
-      else if (n.kind === "mastery" && allocated.has(n.id)) {
+      else if (game.isPoe2 && allocated.has(n.id) && n.isVariant) {
+        const c = await engine.variantChoice(n.id).catch(() => null);
+        if (c) variantMenu = { id: n.id, name: c.name ?? n.name, x: mouse.x, y: mouse.y, options: c.options, selected: c.selected };
+      } else if (n.kind === "mastery" && allocated.has(n.id)) {
         // PoB: right-click an allocated mastery to change its effect
         const info = await engine.nodeInfo(n.id).catch(() => null);
         if (info) masteryMenu = { id: n.id, name: n.name, x: mouse.x, y: mouse.y, effects: info.masteryEffects, selected: info.masterySelected };
@@ -1953,6 +1968,7 @@
     const r = await build.clickNode(n.id, { weaponSet: wsMode });
     if (r?.blocked) build.say(r.blocked);
     else if (r?.needsAttribute) attrMenu = { id: n.id, x: mouse.x, y: mouse.y };
+    else if (r?.needsVariant) variantMenu = { id: n.id, name: r.name ?? n.name, x: mouse.x, y: mouse.y, options: r.options ?? [], selected: r.selected ?? null };
     else if (r?.needsMastery) masteryMenu = { id: n.id, name: r.name ?? n.name, x: mouse.x, y: mouse.y, effects: r.effects ?? [], selected: r.selected ?? null };
     else if (r?.needsConfirm === "class_change") classConfirm = { id: n.id, className: r.className ?? "?", ascendClassName: r.ascendClassName ?? null };
   }
@@ -1962,6 +1978,14 @@
     const id = masteryMenu.id;
     masteryMenu = null;
     await build.selectMastery(id, effect);
+  }
+
+  async function pickVariant(effect: number) {
+    if (!variantMenu) return;
+    const id = variantMenu.id;
+    variantMenu = null;
+    if (allocated.has(id)) await build.switchVariant(id, effect);
+    else await build.clickNode(id, { variant: effect, weaponSet: wsMode });
   }
 
   async function pickAttribute(attr: number) {
@@ -2242,6 +2266,11 @@
         <button class="s2" class:on={wsMode === 2} aria-label={m.tree_set_2()} onclick={() => setWeaponSet(2)}>
           <span class="rn set2">II</span><span class="num" class:over={(build.tree?.weaponSet2PointsUsed ?? 0) > wsMax}>{build.tree?.weaponSet2PointsUsed ?? 0}/{wsMax}</span>
         </button>
+        {#if wsCount >= 3}
+          <button class="s3" class:on={wsMode === 3} aria-label={m.tree_set_3()} onclick={() => setWeaponSet(3)}>
+            <span class="rn set3">III</span><span class="num" class:over={(build.tree?.weaponSet3PointsUsed ?? 0) > wsMax}>{build.tree?.weaponSet3PointsUsed ?? 0}/{wsMax}</span>
+          </button>
+        {/if}
       </div>
     {/if}
     {#if build.info}
@@ -2348,7 +2377,7 @@
   
   
     {#if wsMode > 0}
-      <div class="wsbadge" class:set2={wsMode === 2}>{m.tree_weapon_set_badge({ set: wsMode === 1 ? "I" : "II" })}</div>
+      <div class="wsbadge" class:set2={wsMode === 2} class:set3={wsMode === 3}>{m.tree_weapon_set_badge({ set: SET_ROMAN[wsMode] })}</div>
     {/if}
 
     {#if powerOn && powerBusy}
@@ -2424,6 +2453,19 @@
       </div>
     {/if}
   
+    {#if variantMenu}
+      <div class="menu mastery" style:left={`${Math.min(variantMenu.x, w - 360)}px`} style:top={`${Math.min(variantMenu.y, h - 40 * (variantMenu.options.length + 2))}px`}>
+        <div class="label">{variantMenu.name} · {m.tree_variant_choose()}</div>
+        {#each variantMenu.options as o (o.effect)}
+          <button class="mi effect" class:on={o.effect === variantMenu.selected} onclick={() => pickVariant(o.effect)}>
+            {#if o.name}<span><b>{o.name}</b></span>{/if}
+            {#each o.stats as s}<span>{s}</span>{/each}
+          </button>
+        {/each}
+        <button class="mi dim" onclick={() => (variantMenu = null)}>{m.common_cancel()}</button>
+      </div>
+    {/if}
+
     {#if masteryMenu}
       <div class="menu mastery" style:left={`${Math.min(masteryMenu.x, w - 360)}px`} style:top={`${Math.min(masteryMenu.y, h - 40 * (masteryMenu.effects.length + 2))}px`}>
         <div class="label">{masteryMenu.name}</div>
@@ -2494,7 +2536,7 @@
       </div>
     {/if}
   
-    {#if hover && !attrMenu && !masteryMenu}
+    {#if hover && !attrMenu && !masteryMenu && !variantMenu}
       {@const ov = overrides[String(hover.id)]}
       {@const socketed = hover.kind === "socket" ? sockets.get(hover.id) : undefined}
       {@const notCalc = new Set(build.tree?.unsupported?.[String(hover.id)] ?? [])}
@@ -2516,7 +2558,7 @@
           {@const node = hover!}
           {#if allocated.has(node.id)}
             {@const set = weaponSets.get(node.id)}
-            <span style:color={set === 1 ? "var(--bad)" : "var(--ok)"}>{set ? m.tree_in_weapon_set({ set: set === 1 ? "I" : "II" }) : m.tree_allocated()}</span>
+            <span style:color={set === 1 ? "var(--bad)" : set === 3 ? "var(--set3)" : "var(--ok)"}>{set ? m.tree_in_weapon_set({ set: SET_ROMAN[set] }) : m.tree_allocated()}</span>
             {#if !hoverBlocked}
               <span class="dim">{hoverDep.size > 1 ? m.tree_click_removes({ count: hoverDep.size }) : m.tree_click_to_remove()}{node.isAttribute ? m.tree_right_click_switch() : node.kind === "mastery" ? m.tree_right_click_effect() : ""}</span>
             {/if}
@@ -2677,6 +2719,9 @@
   .set2 {
     color: var(--ok);
   }
+  .set3 {
+    color: var(--set3);
+  }
   .pts {
     gap: 4px;
     font-size: var(--fs-xs);
@@ -2731,6 +2776,9 @@
   }
   .wsbadge.set2 {
     border-left-color: var(--ok);
+  }
+  .wsbadge.set3 {
+    border-left-color: var(--set3);
   }
   .select.sm {
     height: 22px;

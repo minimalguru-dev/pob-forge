@@ -13,6 +13,7 @@ test("only the visible weapon set and active equipment appear", () => {
   ] as SlotInfo[];
   expect(visibleEquipment(slots).map((slot) => slot.slot)).toEqual(["Weapon 1 Swap", "Body Armour"]);
   expect(equipmentArea("Weapon 1 Swap")).toBe(equipmentArea("Weapon 1"));
+  expect(equipmentArea("Weapon 2 Set 3")).toBe(equipmentArea("Weapon 2"));
   expect(equipmentArea("Body Armour Jewel Socket 1")).toBeUndefined();
 });
 

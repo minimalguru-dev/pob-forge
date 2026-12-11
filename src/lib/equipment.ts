@@ -15,7 +15,7 @@ export const EQUIPMENT_LAYOUT: Record<string, string> = {
 };
 
 export function equipmentArea(slot: string): string | undefined {
-  return EQUIPMENT_LAYOUT[slot.replace(/ Swap$/, "")];
+  return EQUIPMENT_LAYOUT[slot.replace(/ (Swap|Set 3)$/, "")];
 }
 
 export function visibleEquipment(slots: SlotInfo[]): SlotInfo[] {

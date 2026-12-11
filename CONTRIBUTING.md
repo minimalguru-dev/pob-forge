@@ -184,7 +184,10 @@ To move one game (PoE1 below; for PoE2 use `../PathOfBuilding-PoE2`, `[poe2]`, `
    ```
 
    Use the full sync, not `sync:fast`: tree art is decoded only with `--tree-assets`, and a fast sync
-   stops when the newest tree has no art.
+   stops when the newest tree has no art. From PoE2 tree 1_0 on, PoB ships the tree art as WebP atlases
+   listed in tree.lua's `spriteCoords` instead of DDS sheets; sync reads them from the PoB checkout (or
+   `trees/poe2/<version>/` when it has `.webp` files). A new tree folder needs only PoB's `tree.lua`, with LF
+   line endings.
 4. Check the patches. Sync applies `patches/poe1/*.patch` in filename order (a later one may build on an
    earlier one) and stops at `apply 000N-….patch` when one no longer fits. For each, find out whether
    upstream merged the fix: `git -C ../PathOfBuilding log --oneline -F --grep "<the patch's Subject>"`,

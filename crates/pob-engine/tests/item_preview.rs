@@ -283,6 +283,12 @@ fn customization_edits_drafts_and_commits_saved_items() {
     engine
         .call("new_build", &json!({ "name": "Customize test" }))
         .unwrap();
+    // PoE2 1.0 tree (PoB 0.25) carries no anoint recipes, so the anoint checks run on 0_5.
+    if engine.call("version", &Value::Null).unwrap()["game"] == "poe2" {
+        engine
+            .call("convert_tree", &json!({ "version": "0_5", "replace": true }))
+            .unwrap();
+    }
     let before = snapshot(&engine);
     let generation = before["build"]["generation"].clone();
     let mut data = engine
@@ -835,6 +841,12 @@ fn advanced_customization_has_saved_and_draft_parity() {
     engine
         .call("new_build", &json!({"name":"Advanced customization"}))
         .unwrap();
+    // PoE2 1.0 tree (PoB 0.25) carries no anoint recipes, so the anoint checks run on 0_5.
+    if engine.call("version", &Value::Null).unwrap()["game"] == "poe2" {
+        engine
+            .call("convert_tree", &json!({ "version": "0_5", "replace": true }))
+            .unwrap();
+    }
     let generation = engine.call("get_build", &Value::Null).unwrap()["generation"].clone();
     let amulet = "Rarity: Rare\nParity Amulet\nJade Amulet\nImplicits: 0\n+40 to maximum Life";
     let anoints = engine
@@ -1243,6 +1255,12 @@ fn paste_defaults_match_legacy() {
     .unwrap();
     engine.call("new_build", &json!({})).unwrap();
     let poe2 = engine.call("version", &Value::Null).unwrap()["game"] == "poe2";
+    // PoE2 1.0 tree (PoB 0.25) carries no anoint recipes, so the anoint checks run on 0_5.
+    if poe2 {
+        engine
+            .call("convert_tree", &json!({ "version": "0_5", "replace": true }))
+            .unwrap();
+    }
     let base = if poe2 { "Full Plate" } else { "Plate Vest" };
     let armour = format!(
         "Rarity: Rare\nPaste Armour\n{base}\nQuality: +7%\nItem Level: 80\nImplicits: 0\n+70 to maximum Life"

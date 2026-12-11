@@ -368,12 +368,17 @@ class BuildStore {
   }
 
   /** PoB's click semantics; the result may ask the UI for a follow-up. */
-  clickNode(id: number, opts?: { attribute?: number; confirm?: "reset" | "connect"; weaponSet?: WeaponSetMode }): Promise<TreeClickResult | undefined> {
+  clickNode(id: number, opts?: { attribute?: number; confirm?: "reset" | "connect"; weaponSet?: WeaponSetMode; variant?: number }): Promise<TreeClickResult | undefined> {
     return this.run(() => engine.treeClick(id, opts));
   }
 
   switchAttribute(id: number, attribute: number) {
     return this.run(() => engine.switchAttribute(id, attribute));
+  }
+
+  /** PoE2 1.0: change the option of an allocated multiple choice passive. */
+  switchVariant(id: number, variant: number) {
+    return this.run(() => engine.switchVariant(id, variant));
   }
 
   /** PoE1: allocate a mastery with an effect, or change an allocated one's effect. */

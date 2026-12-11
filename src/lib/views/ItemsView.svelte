@@ -37,6 +37,7 @@
   import { confirm } from "$lib/state/confirm.svelte";
 
   let slotsResp = $state<SlotsResponse | null>(null);
+  const activeWeaponSet = $derived(slotsResp?.weaponSet ?? (slotsResp?.useSecondWeaponSet ? 2 : 1));
   let items = $state<ItemInfo[]>([]);
   let itemSets = $state<ItemSetInfo[]>([]);
   let selectedItem = $state<number | null>(null);
@@ -821,8 +822,11 @@
     <MoreMenu label={m.set_menu()} items={setMenu} />
     <span class="vr"></span>
     <div class="wset" role="group" aria-label={m.items_weapon_set()} title={m.items_weapon_set()}>
-      <button class="btn sm" class:on={!slotsResp?.useSecondWeaponSet} onclick={() => build.run(() => engine.setWeaponSet(1))}><span class="set1">I</span></button>
-      <button class="btn sm" class:on={slotsResp?.useSecondWeaponSet} onclick={() => build.run(() => engine.setWeaponSet(2))}><span class="set2">II</span></button>
+      <button class="btn sm" class:on={activeWeaponSet === 1} onclick={() => build.run(() => engine.setWeaponSet(1))}><span class="set1">I</span></button>
+      <button class="btn sm" class:on={activeWeaponSet === 2} onclick={() => build.run(() => engine.setWeaponSet(2))}><span class="set2">II</span></button>
+      {#if (slotsResp?.weaponSetCount ?? 2) >= 3}
+        <button class="btn sm" class:on={activeWeaponSet === 3} onclick={() => build.run(() => engine.setWeaponSet(3))}><span class="set3">III</span></button>
+      {/if}
     </div>
     <span class="vr"></span>
     <button class="btn sm" onclick={openCraft}>{m.items_craft()}</button>
@@ -1205,7 +1209,8 @@
     display: inline-flex;
   }
   .wset .set1,
-  .wset .set2 {
+  .wset .set2,
+  .wset .set3 {
     font-family: var(--font-mono);
     font-weight: 600;
   }
@@ -1214,6 +1219,9 @@
   }
   .set2 {
     color: var(--ok);
+  }
+  .set3 {
+    color: var(--set3);
   }
   .subhead {
     display: flex;
